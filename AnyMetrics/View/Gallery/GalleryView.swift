@@ -97,8 +97,20 @@ struct GalleryView: View {
                                 Spacer(minLength: 8)
                                 if let freeAttempts {
                                     Text(freeAttempts)
-                                        .font(Constants.itemDefaultFont)
-                                        .foregroundColor(AnyMetricsAsset.Assets.secondaryText.swiftUIColor)
+                                        .font(TopUpView.Constants.fontBadge)
+                                        .lineLimit(1)
+                                        .foregroundColor(TopUpView.Constants.badgeInk)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            LinearGradient(
+                                                gradient: TopUpView.Constants.accent,
+                                                startPoint: .leading,
+                                                endPoint: .trailing
+                                            )
+                                        )
+                                        .clipShape(Capsule())
+                                        .layoutPriority(1)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
