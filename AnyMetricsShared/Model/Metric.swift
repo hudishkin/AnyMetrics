@@ -372,3 +372,57 @@ public struct Metric: Hashable, Identifiable, Sendable {
         }
     }
 }
+
+public enum WidgetRefreshSchedule {
+    /// Used when the metric leaves refresh timing to the system (`interval == nil`),
+    /// so widgets still spread across distinct phase slots instead of waking together.
+    public static let defaultInterval: TimeInterval = 15 * 60
+
+    /// Next reload aligned to a per-metric/family phase grid of step `interval`.
+    /// First wake after an arbitrary time lands in `[interval / 2, 1.5 * interval]`;
+    /// steady-state refreshes stay exactly `interval` apart without drifting together.
+    public static func nextRefresh(
+        from date: Date,
+        interval: TimeInterval,
+        metricId: UUID,
+        family: String? = nil
+    ) -> Date {
+        guard interval.isFinite, interval > 0 else { return date }
+        let phase = phaseOffset(metricId: metricId, interval: interval, family: family)
+        let earliest = date.timeIntervalSinceReferenceDate + interval / 2
+        let cycles = ceil((earliest - phase) / interval)
+        return Date(timeIntervalSinceReferenceDate: cycles * interval + phase)
+    }
+
+    /// Stable phase in `[0, interval)` derived from all 16 UUID bytes and optional widget family.
+    public static func phaseOffset(
+        metricId: UUID,
+        interval: TimeInterval,
+        family: String? = nil
+    ) -> TimeInterval {
+        guard interval.isFinite, interval >= 1 else { return 0 }
+        let span = UInt64(min(interval.rounded(.down), 86_400))
+        return TimeInterval(stableHash(metricId: metricId, family: family) % span)
+    }
+
+    /// Deterministic 64-bit FNV-1a across all UUID bytes (process-independent, unlike `Hasher`).
+    private static func stableHash(metricId: UUID, family: String?) -> UInt64 {
+        var hash: UInt64 = 0xcbf29ce484222325
+        let prime: UInt64 = 0x100000001b3
+        withUnsafeBytes(of: metricId.uuid) { bytes in
+            for byte in bytes {
+                hash ^= UInt64(byte)
+                hash &*= prime
+            }
+        }
+        if let family, !family.isEmpty {
+            hash ^= 0xff
+            hash &*= prime
+            for byte in family.utf8 {
+                hash ^= UInt64(byte)
+                hash &*= prime
+            }
+        }
+        return hash
+    }
+}
