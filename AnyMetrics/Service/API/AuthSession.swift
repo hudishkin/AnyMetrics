@@ -92,10 +92,12 @@ final class AuthSession: ObservableObject {
         isSignedIn = true
     }
 
-    /// Reads `/v1/me` again. The balance changes on the server when a generation starts.
-    func refreshAccount() async {
-        guard let me = try? await authorized({ try await $0.me() }) else { return }
+    /// Reads `/v1/me` again. The balance changes on the server when a generation starts or an admin grants credits.
+    @discardableResult
+    func refreshAccount() async -> Bool {
+        guard let me = try? await authorized({ try await $0.me() }) else { return false }
         remember(me)
+        return true
     }
 
     /// Account id to pass as StoreKit `appAccountToken`. Falls back to the stored id when `/v1/me` has not returned.

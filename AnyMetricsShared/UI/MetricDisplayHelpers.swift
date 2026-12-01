@@ -1,5 +1,10 @@
 import Foundation
 
+public enum MetricClipboardValue: Equatable {
+    case text(String)
+    case image(relativePath: String)
+}
+
 public enum MetricDisplayHelpers {
     private static let justNowThreshold: TimeInterval = 10
 
@@ -28,6 +33,30 @@ public enum MetricDisplayHelpers {
             return (metric.refreshFailed || metric.resultWithError) ? errorLabel : emptyLabel
         }
         return metric.result
+    }
+
+    /// Pasteboard payload for "Copy value".
+    /// A loaded image is the value: `valueString` only fills the unused text slot with the empty placeholder.
+    public static func clipboardValue(
+        for metric: Metric,
+        goodLabel: String,
+        badLabel: String,
+        emptyLabel: String = "N/A",
+        errorLabel: String = "Error",
+        imageExists: (String) -> Bool = { MetricResultImageStore.shared.loadImage(relativePath: $0) != nil }
+    ) -> MetricClipboardValue {
+        if metric.resultKind == .image,
+           let path = metric.resultImagePath,
+           imageExists(path) {
+            return .image(relativePath: path)
+        }
+        return .text(valueString(
+            for: metric,
+            goodLabel: goodLabel,
+            badLabel: badLabel,
+            emptyLabel: emptyLabel,
+            errorLabel: errorLabel
+        ))
     }
 
     /// Refresh failed while a previous value/status/image is still shown (tint `updated` red).

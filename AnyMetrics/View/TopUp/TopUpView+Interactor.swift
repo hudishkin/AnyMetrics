@@ -1,5 +1,7 @@
 import Combine
 import Foundation
+import StoreKit
+import UIKit
 import VVSI
 
 extension TopUpView {
@@ -15,9 +17,14 @@ extension TopUpView {
         private let store: CreditProductLoading
         private var generation = 0
 
-        init(balance: Int, paid: Bool, store: CreditProductLoading = StoreKitCreditStore()) {
+        init(
+            balance: Int,
+            paid: Bool,
+            mode: PurchaseMode = .credits,
+            store: CreditProductLoading = StoreKitCreditStore()
+        ) {
             self.store = store
-            initialState = VState(balance: balance, paid: paid)
+            initialState = VState(balance: balance, paid: paid, mode: mode)
         }
 
         @MainActor
@@ -29,10 +36,18 @@ extension TopUpView {
             switch action {
             case .load:
                 Task { await self.load(state: state, updater: updater) }
-            case .select(let id):
-                Task { await updater { $0.selectedID = id } }
+            case .setMode(let mode):
+                Task { await updater { $0.mode = mode } }
+            case .selectCredit(let id):
+                Task { await updater { $0.selectedCreditID = id } }
             case .purchase:
-                Task { await self.purchase(state: state, updater: updater) }
+                Task { await self.purchase(productID: nil, state: state, updater: updater) }
+            case .purchaseCredit(let id):
+                Task { await self.purchase(productID: id, state: state, updater: updater) }
+            case .restore:
+                Task { await self.restore(state: state, updater: updater) }
+            case .manageSubscription:
+                Task { await self.manageSubscription() }
             }
         }
 
@@ -46,31 +61,35 @@ extension TopUpView {
                 $0.isLoading = true
                 $0.loadFailed = false
             }
-            if isPreview {
-                guard isCurrent(token) else { return }
-                let offers = Self.previewOffers
-                await updater {
-                    $0.offers = offers
-                    $0.selectedID = offers.first { $0.isBest }?.id
-                    $0.isLoading = false
-                }
-                return
-            }
             do {
-                let offers = try await store.load()
+                async let freeLoad = store.load(forPro: false)
+                async let memberLoad = store.load(forPro: true)
+                async let subscriptionLoad = store.loadSubscriptions()
+                let freeOffers = try await freeLoad
+                let memberOffers = try await memberLoad
+                let subscriptions = try await subscriptionLoad
                 guard isCurrent(token) else { return }
-                let kept = await state()?.selectedID
+                let current = await state()
+                let keptCredit = current?.selectedCreditID
+                let keptSubscription = current?.selectedSubscriptionID
                 let recovered = await store.recover()
                 guard isCurrent(token) else { return }
                 if let recovered {
                     remember(recovered)
                 }
+                _ = await AuthSession.shared.refreshAccount()
+                let pro = isPro
+                let offers = pro ? memberOffers : freeOffers
+                guard isCurrent(token) else { return }
                 await updater {
-                    $0.offers = offers
-                    if let kept, offers.contains(where: { $0.id == kept }) {
-                        $0.selectedID = kept
+                    Self.applyCredits(offers, keepingID: keptCredit, preferringCredits: nil, to: &$0)
+                    $0.regularOffers = freeOffers
+                    $0.memberOffers = memberOffers
+                    $0.subscriptions = subscriptions
+                    if let keptSubscription, subscriptions.contains(where: { $0.id == keptSubscription }) {
+                        $0.selectedSubscriptionID = keptSubscription
                     } else {
-                        $0.selectedID = offers.first { $0.isBest }?.id
+                        $0.selectedSubscriptionID = subscriptions.first?.id
                     }
                     if let recovered {
                         $0.balance = recovered.balance
@@ -91,21 +110,54 @@ extension TopUpView {
 
         @MainActor
         private func purchase(
+            productID overrideID: String?,
             state: @escaping CurrentState<S>,
             updater: @escaping StateUpdater<S>
         ) async {
-            guard !isPreview else { return }
-            guard let current = await state(), let productID = current.selectedID, !current.isPurchasing else { return }
+            guard let current = await state(), !current.isPurchasing else { return }
+            let productID: String?
+            if let overrideID {
+                productID = overrideID
+            } else if current.mode == .credits {
+                productID = current.selectedCreditID
+            } else {
+                productID = current.selectedSubscriptionID
+            }
+            guard let productID else { return }
             let token = nextGeneration()
             await updater { $0.isPurchasing = true }
             do {
                 let result = try await store.purchase(productID: productID)
                 guard isCurrent(token) else { return }
+                let wasPro = isPro
+                let previousCredits = current.memberOffers
+                    .first { $0.id == current.selectedCreditID }?.credits
+                    ?? current.offers.first { $0.id == current.selectedCreditID }?.credits
                 remember(result)
+                _ = await AuthSession.shared.refreshAccount()
+                var memberOffers = current.memberOffers
+                var regularOffers = current.regularOffers
+                if memberOffers.isEmpty || (!wasPro && isPro) {
+                    memberOffers = (try? await store.load(forPro: true)) ?? memberOffers
+                }
+                if regularOffers.isEmpty {
+                    regularOffers = (try? await store.load(forPro: false)) ?? regularOffers
+                }
+                guard isCurrent(token) else { return }
+                let nowPro = isPro
+                let offers = nowPro ? memberOffers : regularOffers
                 await updater {
                     $0.balance = result.balance
                     $0.paid = true
                     $0.isPurchasing = false
+                    $0.memberOffers = memberOffers
+                    $0.regularOffers = regularOffers
+                    Self.applyCredits(
+                        offers,
+                        keepingID: nil,
+                        preferringCredits: previousCredits,
+                        to: &$0
+                    )
                 }
                 ImpactHelper.success()
                 notifications.send(.purchased)
@@ -128,10 +180,90 @@ extension TopUpView {
         }
 
         @MainActor
+        private func restore(
+            state: @escaping CurrentState<S>,
+            updater: @escaping StateUpdater<S>
+        ) async {
+            guard let current = await state(), !current.isPurchasing else { return }
+            let token = nextGeneration()
+            await updater { $0.isPurchasing = true }
+            do {
+                let result = try await store.restore()
+                _ = await AuthSession.shared.refreshAccount()
+                guard isCurrent(token) else { return }
+                if let result {
+                    remember(result)
+                }
+                let memberOffers = (try? await store.load(forPro: true)) ?? current.memberOffers
+                let regularOffers = (try? await store.load(forPro: false)) ?? current.regularOffers
+                let nowPro = isPro
+                let offers = nowPro ? memberOffers : regularOffers
+                guard isCurrent(token) else { return }
+                await updater {
+                    if let result {
+                        $0.balance = result.balance
+                        $0.paid = true
+                    }
+                    $0.memberOffers = memberOffers
+                    $0.regularOffers = regularOffers
+                    Self.applyCredits(offers, keepingID: current.selectedCreditID, preferringCredits: nil, to: &$0)
+                    $0.isPurchasing = false
+                }
+                ImpactHelper.success()
+                if result != nil || nowPro {
+                    notifications.send(.purchased)
+                }
+            } catch {
+                guard isCurrent(token) else { return }
+                await updater { $0.isPurchasing = false }
+                notifications.send(.error(ErrorMessageFormatter.message(for: error)))
+            }
+        }
+
+        @MainActor
+        private func manageSubscription() async {
+            guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive })
+                ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+            else {
+                notifications.send(.error(AnyMetricsStrings.TopUp.unavailable))
+                return
+            }
+            do {
+                try await AppStore.showManageSubscriptions(in: scene)
+                _ = await AuthSession.shared.refreshAccount()
+            } catch {
+                notifications.send(.error(ErrorMessageFormatter.message(for: error)))
+            }
+        }
+
+        /// Sets credit offers and picks a selection: keep ID, else match credits, else best pack.
+        private static func applyCredits(
+            _ offers: [CreditOffer],
+            keepingID: String?,
+            preferringCredits: Int?,
+            to state: inout VState
+        ) {
+            state.offers = offers
+            if let keepingID, offers.contains(where: { $0.id == keepingID }) {
+                state.selectedCreditID = keepingID
+            } else if let preferringCredits,
+                      let match = offers.first(where: { $0.credits == preferringCredits }) {
+                state.selectedCreditID = match.id
+            } else {
+                state.selectedCreditID = offers.first { $0.isBest }?.id
+            }
+        }
+
+        @MainActor
         private func remember(_ result: BuilderAPI.AppleTransactionResult) {
             guard var account = AuthSession.shared.account else { return }
             account.balance = result.balance
             account.paid = true
+            if let subscription = result.subscription {
+                account.subscription = subscription
+            }
             AuthSession.shared.remember(account)
         }
 
@@ -144,31 +276,9 @@ extension TopUpView {
             token == generation
         }
 
-        private static let previewOffers = CreditOffer.listed([
-            CreditOffer.Record(
-                id: "app.anymetrics.credits.5",
-                displayName: "Credits 5",
-                displayPrice: "$4.99",
-                price: Decimal(string: "4.99") ?? 4.99,
-                currencyCode: "USD",
-                locale: Locale(identifier: "en_US")
-            ),
-            CreditOffer.Record(
-                id: "app.anymetrics.credits.15",
-                displayName: "Credits 15",
-                displayPrice: "$9.99",
-                price: Decimal(string: "9.99") ?? 9.99,
-                currencyCode: "USD",
-                locale: Locale(identifier: "en_US")
-            ),
-            CreditOffer.Record(
-                id: "app.anymetrics.credits.40",
-                displayName: "Credits 40",
-                displayPrice: "$19.99",
-                price: Decimal(string: "19.99") ?? 19.99,
-                currencyCode: "USD",
-                locale: Locale(identifier: "en_US")
-            )
-        ])
+        @MainActor
+        private var isPro: Bool {
+            AuthSession.shared.account?.subscription.pro == true
+        }
     }
 }

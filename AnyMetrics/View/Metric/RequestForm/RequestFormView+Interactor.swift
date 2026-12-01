@@ -137,9 +137,11 @@ extension RequestFormView {
 
                 let body = currentState.httpMethodType.hasBody ? currentState.requestBody : nil
                 let resultKind = currentState.resultKind
+                let typeMetric = currentState.typeMetric
+                let resolvedURL = DynamicURL.resolve(url)
 
                 Fetcher.fetch(
-                    for: url,
+                    for: resolvedURL,
                     method: currentState.httpMethodType.rawValue,
                     headers: currentState.httpHeaders,
                     timeout: currentState.timeout,
@@ -152,13 +154,36 @@ extension RequestFormView {
                         }
                         return (nil, data)
                     }
-                    if currentState.typeMetric == .json {
-                        return (try? JSON(data: data), nil)
-                    }
-                    if currentState.typeMetric == .web {
+                    switch typeMetric {
+                    case .json:
+                        if let json = try? JSON(data: data) {
+                            return (json, nil)
+                        }
+                        if let kind = FeedFormats.detect(data: data, url: resolvedURL),
+                           let jsonData = try? FeedFormats.jsonData(from: data, kind: kind),
+                           let json = try? JSON(data: jsonData) {
+                            return (json, nil)
+                        }
+                        return (nil, nil)
+                    case .web:
                         return (try? SwiftSoup.parse(String(data: data, encoding: .utf8) ?? ""), nil)
+                    case .csv, .rss, .atom, .xml:
+                        let kind: FeedFormats.Kind
+                        switch typeMetric {
+                        case .csv: kind = .csv
+                        case .rss: kind = .rss
+                        case .atom: kind = .atom
+                        case .xml: kind = .xml
+                        default: kind = .xml
+                        }
+                        guard let jsonData = try? FeedFormats.jsonData(from: data, kind: kind),
+                              let json = try? JSON(data: jsonData) else {
+                            throw FetcherError.parseFailed
+                        }
+                        return (json, nil)
+                    case .checkStatus:
+                        return (nil, nil)
                     }
-                    return (nil, nil)
                 }
                 .receive(on: DispatchQueue.main)
                 .sink(receiveCompletion: { [weak self] completion in

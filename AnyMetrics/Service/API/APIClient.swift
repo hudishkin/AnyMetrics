@@ -46,6 +46,21 @@ struct APIClient {
         try await decode(method: "GET", path: "/v1/billing", authenticated: true, success: [200])
     }
 
+    /// Catalog for the Gallery tab. Auth is optional: a live session unlocks Pro cards.
+    func gallery() async throws -> BuilderAPI.Gallery {
+        var headers: [String: String] = [:]
+        if let token, !token.isEmpty {
+            headers["Authorization"] = "Bearer \(token)"
+        }
+        return try await decode(
+            method: "GET",
+            path: "/v1/gallery",
+            headers: headers,
+            authenticated: false,
+            success: [200]
+        )
+    }
+
     func verifyAppleTransaction(_ body: BuilderAPI.AppleTransaction) async throws -> BuilderAPI.AppleTransactionResult {
         try await submit(
             method: "POST",
@@ -178,6 +193,7 @@ extension APIClient {
             query: query,
             authenticated: authenticated
         )
+        debugPrint(String(data: data, encoding: .utf8))
         guard success.contains(response.statusCode) else {
             throw BuilderAPI.ClientError.status(response.statusCode, Self.failure(from: data))
         }

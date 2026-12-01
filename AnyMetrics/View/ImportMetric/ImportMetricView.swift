@@ -17,13 +17,10 @@ struct ImportMetricView: View {
         static let secondaryColor = AnyMetricsAsset.Assets.secondaryText.swiftUIColor
         static let cardBackground = AnyMetricsAsset.Assets.galleryItemBackground.swiftUIColor
         static let buttonBackground = AnyMetricsAsset.Assets.galleryItemBackground.swiftUIColor
-        static let primaryButtonBackground = AnyMetricsAsset.Assets.baseText.swiftUIColor
-        static let primaryButtonText = AnyMetricsAsset.Assets.addMetricTint.swiftUIColor
         static let successColor = Color.green
         static let warningColor = Color.orange
         static let errorColor = AnyMetricsAsset.Assets.red.swiftUIColor
 
-        static let fontButton = Font.system(size: 17, weight: .semibold, design: .default)
         static let fontSecondaryButton = Font.system(size: 16, weight: .medium, design: .default)
         static let fontStatus = Font.system(size: 15, weight: .medium, design: .default)
         static let fontInfo = Font.system(size: 13, weight: .regular, design: .default)
@@ -94,21 +91,13 @@ struct ImportMetricView: View {
             .padding(.top, Constants.sectionSpacing)
             .padding(.bottom, 8)
 
-            Button {
+            PrimaryActionButton(
+                title: AnyMetricsStrings.Import.Button.title,
+                isEnabled: viewState.state.validation.isValid
+            ) {
                 isEditorFocused = false
-                ImpactHelper.impactButton()
                 viewState.trigger(.importMetric)
-            } label: {
-                Text(AnyMetricsStrings.Import.Button.title)
-                    .font(Constants.fontButton)
-                    .foregroundColor(Constants.primaryButtonText)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(Constants.primaryButtonBackground)
-                    .cornerRadius(Constants.buttonCorner)
             }
-            .disabled(!viewState.state.validation.isValid)
-            .opacity(viewState.state.validation.isValid ? 1.0 : 0.4)
             .padding(.horizontal, Constants.horizontalPadding)
             .padding(.bottom, 16)
         }

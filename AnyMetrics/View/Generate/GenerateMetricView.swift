@@ -56,6 +56,9 @@ struct GenerateMetricView: View {
     private var purchasedCredits = false
     @State
     private var confirmReset = false
+    /// Closes an open message menu when the rest of the screen is tapped.
+    @State
+    private var messageMenuDismiss = 0
     private var onDismissResult: () -> Void
     private var onRememberJob: (UUID) -> Void
     /// History passes a job directly. The gallery screen reads `reopen` instead.
@@ -68,9 +71,17 @@ struct GenerateMetricView: View {
     /// Route already applied on this visit. A restored screen can still be holding an older dialog.
     @State
     private var appliedRouteToken: String?
+    /// Metric passed in for Edit with AI. Shown as a chip instead of example tags.
+    @State
+    private var attachedMetric: Metric?
+    @State
+    private var confirmHeaders = false
+    @State
+    private var headersResolved = false
 
     init(
         jobID: UUID? = nil,
+        sourceMetric: Metric? = nil,
         reopen: GenerateReopen = .detached,
         onDismissResult: @escaping () -> Void = {},
         onRememberJob: @escaping (UUID) -> Void = { _ in }
@@ -78,13 +89,29 @@ struct GenerateMetricView: View {
         let record = jobID.flatMap { GenerationJobService.shared.record(jobID: $0) }
         let done = record?.job.flatMap(GeneratedMetricAdapter.metric(from:)) != nil
         let answers = record?.job?.dialog.compactMap(\.answer) ?? []
+        let headersEmpty = sourceMetric?.request?.headers.isEmpty ?? true
+        let initialSource: BuilderAPI.MetricInput? = {
+            if let sourceMetric, headersEmpty {
+                return GeneratedMetricAdapter.metricInput(from: sourceMetric, includeHeaders: false)
+            }
+            return record?.sourceMetric
+        }()
         self.onDismissResult = onDismissResult
         self.onRememberJob = onRememberJob
         self.suppliedJobID = jobID
         _reopen = ObservedObject(wrappedValue: reopen)
         _keepsBubbles = State(initialValue: !done)
+        _attachedMetric = State(initialValue: sourceMetric)
+        _headersResolved = State(initialValue: sourceMetric == nil || headersEmpty)
         _viewState = StateObject(
-            wrappedValue: ViewState(Interactor(jobID: jobID, prompt: record?.prompt, answers: answers))
+            wrappedValue: ViewState(
+                Interactor(
+                    jobID: jobID,
+                    prompt: record?.prompt,
+                    answers: answers,
+                    sourceMetric: initialSource
+                )
+            )
         )
     }
 
@@ -94,7 +121,12 @@ struct GenerateMetricView: View {
             ZStack(alignment: .top) {
                 VStack(spacing: 0) {
                     robotHeader(width: proxy.size.width, robot: robot)
-                    GenerateMessageLane(lines: indexedLines, scrollKey: displayedUserLines, speech: speech)
+                    GenerateMessageLane(
+                        lines: indexedLines,
+                        scrollKey: displayedUserLines,
+                        speech: speech,
+                        dismissToken: messageMenuDismiss
+                    )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 if let metric = completedMetric, presentsResult {
@@ -114,6 +146,7 @@ struct GenerateMetricView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 isComposerFocused = false
+                messageMenuDismiss += 1
             }
         }
         .overlay(alignment: .bottom) {
@@ -125,6 +158,7 @@ struct GenerateMetricView: View {
         .background(alignment: .top) {
             RobotGradientWash(
                 direction: .down,
+                style: robotFaceStyle,
                 softness: isDark ? 1 : 0.92,
                 opacity: isDark ? Constants.glowOpacityDark : Constants.glowOpacity
             )
@@ -179,6 +213,16 @@ struct GenerateMetricView: View {
         } message: {
             Text(AnyMetricsStrings.Generate.Reset.message)
         }
+        .alert(AnyMetricsStrings.Generate.SourceHeaders.title, isPresented: $confirmHeaders) {
+            Button(AnyMetricsStrings.Generate.SourceHeaders.strip) {
+                applySourceMetric(includeHeaders: false)
+            }
+            Button(AnyMetricsStrings.Generate.SourceHeaders.keep, role: .cancel) {
+                applySourceMetric(includeHeaders: true)
+            }
+        } message: {
+            Text(AnyMetricsStrings.Generate.SourceHeaders.message)
+        }
         .tint(Constants.textColor)
         .background(DismissNavigationSearch())
         .onAppear {
@@ -189,13 +233,15 @@ struct GenerateMetricView: View {
             }
             appliedRouteToken = reopen.state.token
             viewState.trigger(.onAppear)
+            Task { await session.refreshAccount() }
             if shownLine.isEmpty {
                 shownLine = robotLine
             }
-            if let text = liveQuestion {
-                questionEcho = text
+            if let question = liveQuestion {
+                questionEcho = question.text
             }
             beginStatusCycle(showsStatusCycle)
+            askAboutHeadersIfNeeded()
         }
         .onChange(of: showsStatusCycle) { cycling in
             beginStatusCycle(cycling)
@@ -203,9 +249,9 @@ struct GenerateMetricView: View {
         .onChange(of: robotLine) { newValue in
             updateRobotLine(newValue)
         }
-        .onChange(of: liveQuestion) { text in
-            if let text {
-                questionEcho = text
+        .onChange(of: liveQuestion) { question in
+            if let question {
+                questionEcho = question.text
             } else if completedMetric == nil {
                 questionEcho = nil
             }
@@ -242,6 +288,11 @@ struct GenerateMetricView: View {
                 isComposerFocused = false
             } else {
                 sending = false
+            }
+        }
+        .onChange(of: locksAnswerComposer) { locked in
+            if locked {
+                isComposerFocused = false
             }
         }
         .onReceive(viewState.notifications) { notification in
@@ -283,7 +334,7 @@ struct GenerateMetricView: View {
         }
     }
 
-    /// Known from the last `/v1/me`. A stale value is caught by the server's 402.
+    /// Last successful `/v1/me`. Zero is stale until that call is repeated: an admin credit does not push itself to the app.
     private var outOfCredits: Bool {
         guard let account = session.account else { return false }
         return account.balance <= 0
@@ -326,11 +377,15 @@ struct GenerateMetricView: View {
                 statusText(AnyMetricsStrings.Generate.noCredits)
             }
             if showsPromptComposer {
-                GenerateExamples(examples: viewState.state.examples) { example in
-                    composerText = example.title
-                    viewState.trigger(.selectExample(example.id))
-                    DispatchQueue.main.async {
-                        isComposerFocused = true
+                if let attachedMetric {
+                    GenerateSourceMetricChip(title: attachedMetric.title)
+                } else {
+                    GenerateExamples(examples: viewState.state.examples) { example in
+                        composerText = example.title
+                        viewState.trigger(.selectExample(example.id))
+                        DispatchQueue.main.async {
+                            isComposerFocused = true
+                        }
                     }
                 }
             }
@@ -340,7 +395,11 @@ struct GenerateMetricView: View {
             } else if showsRetry {
                 retryButton
             } else {
-                composer(answer: showsAnswerComposer, waiting: fieldWaiting)
+                composer(
+                    answer: showsAnswerComposer,
+                    waiting: fieldWaiting,
+                    locked: locksAnswerComposer
+                )
                     .transition(fieldExit)
             }
         }
@@ -369,6 +428,11 @@ struct GenerateMetricView: View {
         completedMetric == nil && liveQuestion != nil && !viewState.state.isAnswering
     }
 
+    /// Choice-only questions keep the field visible, but typing and Send stay off.
+    private var locksAnswerComposer: Bool {
+        showsAnswerComposer && !(liveQuestion?.allowsFreeText ?? true)
+    }
+
     /// Covers the gap before the job state catches the tap.
     private var fieldWaiting: Bool {
         showsWaitingComposer || sending
@@ -389,10 +453,15 @@ struct GenerateMetricView: View {
         if completedMetric == nil, failureMessage != nil {
             return .notFound
         }
-        if completedMetric == nil, !displayedUserLines.isEmpty {
+        if completedMetric == nil, isSearching {
             return .working
         }
         return .glance
+    }
+
+    /// Prompt sent, answer in flight, or the job is still finding a source.
+    private var isSearching: Bool {
+        sending || viewState.state.isAnswering || showsWaitingComposer || showsStatusCycle || !displayedUserLines.isEmpty
     }
 
     /// Greeting plays once. The other scenes play their intro once, then keep a quiet loop going.
@@ -450,6 +519,7 @@ struct GenerateMetricView: View {
         keepsBubbles = true
         lineHidden = false
         lineSqueezed = false
+        clearAttachedMetric()
         showRobotLine(AnyMetricsStrings.Generate.greeting)
         viewState.trigger(.reset)
     }
@@ -463,9 +533,39 @@ struct GenerateMetricView: View {
         isComposerFocused = false
         questionEcho = nil
         keepsBubbles = true
+        clearAttachedMetric()
         onDismissResult()
         showRobotLine(AnyMetricsStrings.Generate.greeting)
         viewState.trigger(.reset)
+    }
+
+    private func clearAttachedMetric() {
+        attachedMetric = nil
+        confirmHeaders = false
+        headersResolved = true
+    }
+
+    private func askAboutHeadersIfNeeded() {
+        guard !headersResolved, let metric = attachedMetric else { return }
+        let headers = metric.request?.headers ?? [:]
+        if headers.isEmpty {
+            applySourceMetric(includeHeaders: false)
+            return
+        }
+        confirmHeaders = true
+    }
+
+    private func applySourceMetric(includeHeaders: Bool) {
+        guard let metric = attachedMetric else {
+            headersResolved = true
+            return
+        }
+        viewState.trigger(
+            .setSourceMetric(
+                GeneratedMetricAdapter.metricInput(from: metric, includeHeaders: includeHeaders)
+            )
+        )
+        headersResolved = true
     }
 
     private func clearPreparingNewIfReady() {
@@ -545,7 +645,7 @@ struct GenerateMetricView: View {
                         .offset(y: faceDeparted ? departure(-340) : 0)
                         .opacity(faceDeparted ? 0 : 1)
                         .animation(exitUp.delay(0.05), value: presentsResult)
-                        .allowsHitTesting(false)
+                        .allowsHitTesting(!choiceOptions.isEmpty)
                         .accessibilityHidden(presentsResult)
                 }
             }
@@ -557,14 +657,19 @@ struct GenerateMetricView: View {
         .padding(.top, Constants.headerTop)
     }
 
+    /// Black Pro face is one of the live subscription indicators.
+    private var robotFaceStyle: RobotFaceView.Style {
+        session.account?.subscription.pro == true ? .premium : .standard
+    }
+
     private func face(size: CGFloat) -> some View {
         ZStack {
-            RobotFaceView(size: size, kind: faceKind, loop: faceLoops)
+            RobotFaceView(size: size, kind: faceKind, style: robotFaceStyle, loop: faceLoops)
                 .offset(y: faceDeparted ? departure(-320) : 0)
                 .opacity(faceDeparted ? 0 : 1)
-                .animation(exitUp, value: presentsResult)
         }
         .frame(width: size, height: size)
+        .animation(exitUp, value: presentsResult)
     }
 
     private var addSlot: some View {
@@ -674,13 +779,22 @@ struct GenerateMetricView: View {
         }
     }
 
-    private var liveQuestion: String? {
+    private var liveQuestion: BuilderAPI.Question? {
         guard let jobID = viewState.state.jobID,
               let record = generation.record(jobID: jobID),
               record.status == .needsInput,
-              let text = record.job?.question?.text,
-              !text.isEmpty else { return nil }
-        return text
+              let question = record.job?.question,
+              !question.text.isEmpty else { return nil }
+        return question
+    }
+
+    /// Choice buttons inside the robot bubble while the live question text is on screen.
+    private var choiceOptions: [String] {
+        guard !viewState.state.isAnswering,
+              let question = liveQuestion else { return [] }
+        let visible = shownLine.isEmpty ? robotLine : shownLine
+        guard visible == question.text else { return [] }
+        return question.options.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     private var statusLines: [String] {
@@ -718,7 +832,7 @@ struct GenerateMetricView: View {
             return AnyMetricsStrings.Generate.greeting
         }
         if !viewState.state.isAnswering, let question = liveQuestion {
-            return question
+            return question.text
         }
         if presentsResult, let questionEcho {
             return questionEcho
@@ -745,11 +859,21 @@ struct GenerateMetricView: View {
     }
 
     private func robotBubble(maxWidth: CGFloat) -> some View {
-        RobotLineBubble(
+        let previews = choiceOptions.isEmpty
+            ? []
+            : (liveQuestion?.optionPreviews ?? [])
+        return RobotLineBubble(
             text: shownLine.isEmpty ? robotLine : shownLine,
+            options: choiceOptions,
+            optionPreviews: previews,
             textHidden: lineHidden,
             squeezed: lineSqueezed,
-            maxWidth: maxWidth
+            maxWidth: maxWidth,
+            onSelectOption: choiceOptions.isEmpty ? nil : { option in
+                guard !sending, !viewState.state.isAnswering else { return }
+                ImpactHelper.impactButton()
+                submitPrompt(option)
+            }
         )
         .accessibilityIdentifier("generate.robot")
     }
@@ -763,13 +887,14 @@ struct GenerateMetricView: View {
             .padding(.horizontal, 24)
     }
 
-    private func composer(answer: Bool, waiting: Bool) -> some View {
+    private func composer(answer: Bool, waiting: Bool, locked: Bool = false) -> some View {
         GenerateComposer(
             text: Binding(
                 get: { composerText },
                 set: { newValue in
                     // A focused field writes the old text back after Send. Ignore that echo.
                     if sending, !newValue.isEmpty { return }
+                    if locked { return }
                     composerText = newValue
                     if !sending {
                         viewState.trigger(.setDraft(newValue))
@@ -782,7 +907,9 @@ struct GenerateMetricView: View {
                 : (answer ? AnyMetricsStrings.Generate.answerPlaceholder : AnyMetricsStrings.Generate.placeholder),
             fieldIdentifier: waiting ? "generate.waiting" : (answer ? "generate.answer" : "generate.draft"),
             isWaiting: waiting,
+            isLocked: locked,
             onSend: {
+                guard !locked else { return }
                 let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
                 ImpactHelper.impactButton()
@@ -790,11 +917,21 @@ struct GenerateMetricView: View {
                     viewState.trigger(.send(text))
                     return
                 }
-                if !answer, outOfCredits {
-                    askForCredits(text)
+                if answer {
+                    submitPrompt(text)
                     return
                 }
-                submitPrompt(text)
+                guard !sending else { return }
+                sending = true
+                Task { @MainActor in
+                    let fresh = await session.refreshAccount()
+                    if fresh, outOfCredits {
+                        sending = false
+                        askForCredits(text)
+                        return
+                    }
+                    submitPrompt(text)
+                }
             }
         )
     }

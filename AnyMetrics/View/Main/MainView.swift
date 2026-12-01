@@ -10,6 +10,7 @@ struct MainView: View {
         case addMetrics
         case info
         case profile
+        case editWithAI(Metric)
         case editRequest(Metric)
         case editTheme(Metric)
     }
@@ -99,6 +100,8 @@ struct MainView: View {
             case .profile:
                 ProfileView()
                     .environmentObject(viewState)
+            case .editWithAI(let metric):
+                editWithAI(metric: metric)
             case .editRequest(let metric):
                 metricEditor(
                     metric: metric,
@@ -232,6 +235,9 @@ struct MainView: View {
                         },
                         deletehMetric: { uuid in
                             viewState.trigger(.removeMetric(uuid))
+                        },
+                        editWithAI: { metric in
+                            sheetType = .editWithAI(metric)
                         },
                         editRequest: { metric in
                             sheetType = .editRequest(metric)
@@ -375,6 +381,20 @@ struct MainView: View {
     private func captureStartupMetricsIfNeeded() {
         guard startupMetricIDs == nil else { return }
         startupMetricIDs = Set(viewState.state.metrics.keys)
+    }
+
+    private func editWithAI(metric: Metric) -> some View {
+        NavigationView {
+            GenerateMetricView(sourceMetric: metric)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button(AnyMetricsStrings.Common.close) {
+                            sheetType = nil
+                        }
+                    }
+                }
+        }
+        .environmentObject(viewState)
     }
 
     private func metricEditor(metric: Metric, entry: MetricFormEntry, title: String) -> some View {

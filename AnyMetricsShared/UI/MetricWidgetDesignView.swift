@@ -61,19 +61,22 @@ public struct MetricWidgetDesignView: View {
     public let useGlassEffect: Bool
     public let matchWidgetMetrics: Bool
     public let updatedAt: Date?
+    public let resultImageURL: URL?
 
     public init(
         metric: Metric,
         palette: MetricWidgetPalette,
         useGlassEffect: Bool = false,
         matchWidgetMetrics: Bool = false,
-        updatedAt: Date? = nil
+        updatedAt: Date? = nil,
+        resultImageURL: URL? = nil
     ) {
         self.metric = metric
         self.palette = palette
         self.useGlassEffect = useGlassEffect
         self.matchWidgetMetrics = matchWidgetMetrics
         self.updatedAt = updatedAt ?? metric.updated
+        self.resultImageURL = resultImageURL
     }
 
     private var effectiveGlassEffect: Bool {
@@ -91,7 +94,8 @@ public struct MetricWidgetDesignView: View {
             sizeKey: .small,
             useGlassEffect: effectiveGlassEffect,
             matchWidgetMetrics: matchWidgetMetrics,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            resultImageURL: resultImageURL
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

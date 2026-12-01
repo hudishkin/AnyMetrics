@@ -19,6 +19,8 @@ public struct WidgetAppearanceRenderer: View {
     public var onBackgroundDrag: ((CGSize, CGSize) -> Void)?
     public var onBackgroundDragEnd: (() -> Void)?
     public var onFittedSizes: (([WidgetElementKind: CGSize], CGSize) -> Void)?
+    /// Historical image request URL. When set, the result image is loaded from it.
+    public let resultImageURL: URL?
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var fittedSizes: [WidgetElementKind: CGSize] = [:]
@@ -38,7 +40,8 @@ public struct WidgetAppearanceRenderer: View {
         onDragEnd: ((WidgetElementKind) -> Void)? = nil,
         onBackgroundDrag: ((CGSize, CGSize) -> Void)? = nil,
         onBackgroundDragEnd: (() -> Void)? = nil,
-        onFittedSizes: (([WidgetElementKind: CGSize], CGSize) -> Void)? = nil
+        onFittedSizes: (([WidgetElementKind: CGSize], CGSize) -> Void)? = nil,
+        resultImageURL: URL? = nil
     ) {
         self.metric = metric
         self.appearance = appearance
@@ -55,6 +58,7 @@ public struct WidgetAppearanceRenderer: View {
         self.onBackgroundDrag = onBackgroundDrag
         self.onBackgroundDragEnd = onBackgroundDragEnd
         self.onFittedSizes = onFittedSizes
+        self.resultImageURL = resultImageURL
     }
 
     private var usesWidgetChrome: Bool {
@@ -71,8 +75,14 @@ public struct WidgetAppearanceRenderer: View {
         return MetricResultImageStore.shared.loadImage(relativePath: path)
     }
 
+    private var showsRemoteResultAsBackground: Bool {
+        resultImageURL != nil
+            && metric.resultKind == .image
+            && appearance.background.usesResultImageAsBackground
+    }
+
     private var usesResultImageAsBackground: Bool {
-        resultBackgroundImage != nil
+        showsRemoteResultAsBackground || resultBackgroundImage != nil
     }
 
     private var allowsBackgroundPan: Bool {
@@ -204,17 +214,32 @@ public struct WidgetAppearanceRenderer: View {
             .frame(width: rect.width, height: rect.height)
             .overlay(alignment: frameAlignment(element.alignment)) {
                 Group {
-                    if showsResultImage,
-                       let path = metric.resultImagePath,
-                       let uiImage = MetricResultImageStore.shared.loadImage(relativePath: path) {
-                        resultImageView(
-                            uiImage,
+                    if let url = resultImageURL,
+                       element.kind == .value,
+                       metric.resultKind == .image,
+                       !usesResultImageAsBackground {
+                        remoteResultImage(
+                            url,
                             slotWidth: slotW,
                             slotHeight: slotH,
                             scale: element.resolvedImageScale,
                             offsetX: element.imageOffsetX,
                             offsetY: element.imageOffsetY
                         )
+                    } else if showsResultImage, let path = metric.resultImagePath {
+                        if let uiImage = MetricResultImageStore.shared.loadImage(relativePath: path) {
+                            resultImageView(
+                                uiImage,
+                                slotWidth: slotW,
+                                slotHeight: slotH,
+                                scale: element.resolvedImageScale,
+                                offsetX: element.imageOffsetX,
+                                offsetY: element.imageOffsetY
+                            )
+                        } else {
+                            imageLoadingPlaceholder
+                                .frame(width: slotW, height: slotH)
+                        }
                     } else {
                         Text(text)
                             .font(font(for: element, text: text))
@@ -269,6 +294,36 @@ public struct WidgetAppearanceRenderer: View {
             .offset(x: ox, y: oy)
             .frame(width: slotWidth, height: slotHeight)
             .clipped()
+    }
+
+    private func remoteResultImage(
+        _ url: URL,
+        slotWidth: CGFloat,
+        slotHeight: CGFloat,
+        scale: Double,
+        offsetX: Double,
+        offsetY: Double
+    ) -> some View {
+        let s = CGFloat(scale)
+        let ox = CGFloat(offsetX) * slotWidth * 0.5
+        let oy = CGFloat(offsetY) * slotHeight * 0.5
+        return AsyncImage(url: url) { phase in
+            switch phase {
+            case .success(let image):
+                image.resizable().scaledToFill()
+            default:
+                imageLoadingPlaceholder
+            }
+        }
+        .scaleEffect(s)
+        .offset(x: ox, y: oy)
+        .frame(width: slotWidth, height: slotHeight)
+        .clipped()
+    }
+
+    /// Visible fill while a remote result image is still loading (or failed).
+    private var imageLoadingPlaceholder: Color {
+        Color(uiColor: .secondarySystemFill)
     }
 
     private func zIndex(for kind: WidgetElementKind) -> Double {
@@ -537,7 +592,9 @@ public struct WidgetAppearanceRenderer: View {
 
     @ViewBuilder
     private var fillView: some View {
-        if let uiImage = resultBackgroundImage {
+        if showsRemoteResultAsBackground, let url = resultImageURL {
+            remoteBackground(url)
+        } else if let uiImage = resultBackgroundImage {
             transformedBackgroundImage(uiImage)
         } else {
             switch appearance.background.fill {
@@ -588,6 +645,27 @@ public struct WidgetAppearanceRenderer: View {
             transformedBackgroundImage(uiImage)
         } else {
             Color(uiColor: .secondarySystemFill)
+        }
+    }
+
+    private func remoteBackground(_ url: URL) -> some View {
+        let mode: ContentMode = appearance.background.imageContentMode == .fit ? .fit : .fill
+        let scale = CGFloat(appearance.background.resolvedImageScale)
+        let ox = CGFloat(appearance.background.imageOffsetX)
+        let oy = CGFloat(appearance.background.imageOffsetY)
+        return GeometryReader { geo in
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().aspectRatio(contentMode: mode)
+                default:
+                    imageLoadingPlaceholder
+                }
+            }
+            .scaleEffect(scale)
+            .offset(x: ox * geo.size.width * 0.5, y: oy * geo.size.height * 0.5)
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
     }
 

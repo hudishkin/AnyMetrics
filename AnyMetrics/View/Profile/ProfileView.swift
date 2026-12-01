@@ -152,17 +152,8 @@ struct ProfileView: View {
     }
 
     private var generatedCount: Int {
-        generation.jobs.filter { record in
-            guard record.jobId != nil else { return false }
-            switch record.status {
-            case .completed:
-                return record.job?.result != nil
-            case .failed:
-                return true
-            case .queued, .running, .needsInput, .cancelled, .none:
-                return false
-            }
-        }.count
+        // Matches GenerateHistoryView: every accepted job spent a credit.
+        generation.jobs.filter { $0.jobId != nil }.count
     }
 
     private var emptyMessage: String {
@@ -258,20 +249,4 @@ struct ProfileView: View {
 
 #Preview {
     ProfileView()
-}
-
-enum BalanceLabel {
-    /// Unpaid balance is the free remainder. After a purchase the same number is the credit balance.
-    static func text(balance: Int, paid: Bool) -> String {
-        if let free = freeCaption(balance: balance, paid: paid) {
-            return free
-        }
-        return String(balance)
-    }
-
-    /// Shown only while the account still has complimentary attempts.
-    static func freeCaption(balance: Int, paid: Bool) -> String? {
-        guard !paid, balance > 0 else { return nil }
-        return AnyMetricsStrings.Profile.freeAttempts(balance)
-    }
 }

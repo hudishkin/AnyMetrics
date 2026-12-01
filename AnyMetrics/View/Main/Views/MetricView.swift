@@ -136,16 +136,19 @@ struct MetricView: View {
     @State var showActionMenu = false
     @State var showConfirmationDelete = false
     @State private var exportAfterDeletePrompt = false
+    @State private var showHistory = false
+    @State private var showAnalytics = false
     @State private var pendingAction: PendingAction?
 
     private enum PendingAction {
-        case editRequest, editTheme, duplicate, share, export, delete
+        case editWithAI, editRequest, editTheme, duplicate, share, export, delete, history, analytics
     }
 
     var keepsInPersonalCatalog = false
 
     var refreshMetric: ((UUID) -> Void)?
     var deletehMetric: ((UUID) -> Void)?
+    var editWithAI: ((Metric) -> Void)?
     var editRequest: ((Metric) -> Void)?
     var editTheme: ((Metric) -> Void)?
     var duplicateMetric: ((Metric) -> Void)?
@@ -166,10 +169,13 @@ struct MetricView: View {
                     showActionMenu = false
                     refreshMetric?(metric.id)
                 },
+                onHistory: { queueAction(.history) },
+                onAnalytics: { queueAction(.analytics) },
                 onCopyValue: {
-                    UIPasteboard.general.string = displayedValue
+                    copyMetricValue()
                     showActionMenu = false
                 },
+                onEditWithAI: { queueAction(.editWithAI) },
                 onEditRequest: { queueAction(.editRequest) },
                 onEditTheme: { queueAction(.editTheme) },
                 onDuplicate: { queueAction(.duplicate) },
@@ -183,10 +189,22 @@ struct MetricView: View {
                 deleteIsDestructive: !keepsInPersonalCatalog
             )
         }
+        .sheet(isPresented: $showHistory) {
+            MetricHistoryView(metric: metric, history: DI.shared.metricStore.history)
+        }
+        .sheet(isPresented: $showAnalytics) {
+            MetricAnalyticsView(metric: metric, history: DI.shared.metricStore.history)
+        }
         .onChange(of: showActionMenu) { presented in
             if presented {
                 onOverlayChange?(true)
             }
+        }
+        .onChange(of: showHistory) { presented in
+            onOverlayChange?(presented || showActionMenu || showConfirmationDelete || showAnalytics)
+        }
+        .onChange(of: showAnalytics) { presented in
+            onOverlayChange?(presented || showActionMenu || showConfirmationDelete || showHistory)
         }
         .alert(
             AnyMetricsStrings.Metric.Actions.sure,
@@ -237,14 +255,24 @@ struct MetricView: View {
         }
     }
 
-    private var displayedValue: String {
-        MetricDisplayHelpers.valueString(
+    private func copyMetricValue() {
+        let payload = MetricDisplayHelpers.clipboardValue(
             for: metric,
             goodLabel: AnyMetricsStrings.Metric.Value.good,
             badLabel: AnyMetricsStrings.Metric.Value.bad,
             emptyLabel: AnyMetricsStrings.Metric.Value.empty,
             errorLabel: AnyMetricsStrings.Metric.Value.error
         )
+        switch payload {
+        case .text(let text):
+            UIPasteboard.general.string = text
+        case .image(let path):
+            if let image = MetricResultImageStore.shared.loadImage(relativePath: path) {
+                UIPasteboard.general.image = image
+            } else {
+                UIPasteboard.general.string = AnyMetricsStrings.Metric.Value.error
+            }
+        }
     }
 
     private func queueAction(_ action: PendingAction) {
@@ -254,6 +282,8 @@ struct MetricView: View {
 
     private func performPendingAction() {
         switch pendingAction {
+        case .editWithAI:
+            editWithAI?(metric)
         case .editRequest:
             editRequest?(metric)
         case .editTheme:
@@ -266,11 +296,15 @@ struct MetricView: View {
             exportMetric?(metric)
         case .delete:
             showConfirmationDelete = true
+        case .history:
+            showHistory = true
+        case .analytics:
+            showAnalytics = true
         case nil:
             break
         }
         pendingAction = nil
-        onOverlayChange?(showActionMenu || showConfirmationDelete)
+        onOverlayChange?(showActionMenu || showConfirmationDelete || showHistory || showAnalytics)
     }
 }
 

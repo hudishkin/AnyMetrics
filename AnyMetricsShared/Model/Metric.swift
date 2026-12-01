@@ -78,6 +78,14 @@ public struct RequestData: Hashable, Sendable {
 
 public enum TypeMetric: String, Codable, CaseIterable, Sendable {
     case json, checkStatus, web
+    /// Tabular text; parsed to `{ "rows": [ {header: cell}, ... ] }` then parseRules/pipeline.
+    case csv
+    /// RSS 2.0 feed → `{ "items": [ ... ] }`.
+    case rss
+    /// Atom feed → `{ "items": [ ... ] }`.
+    case atom
+    /// Generic XML → `{ "root": ... }`. Prefer rss/atom when applicable.
+    case xml
 }
 
 public struct Metric: Hashable, Identifiable, Sendable {
@@ -105,12 +113,23 @@ public struct Metric: Hashable, Identifiable, Sendable {
     public var formatter: MetricValueFormatter?
     public var rules: ParseRules?
 
+    /// Recipe schema generation. Missing / 1 = legacy parseRules only.
+    public var schemaVersion: Int = 1
+    /// Optional declarative pipeline (schemaVersion ≥ 2).
+    public var pipeline: TransformPipeline?
+
     public var created: Date = Date()
     public var updated: Date?
 
     public var author: String?
     public var description: String?
     public var website: URL?
+
+    /// Gallery Pro card. Not stored for dashboard metrics.
+    public var pro: Bool = false
+
+    /// Gallery card with `request` stripped until Pro is unlocked.
+    public var lock: Bool = false
 
     /// Widget refresh interval in seconds
     public var interval: Int?
@@ -151,6 +170,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
         request: RequestData? = nil,
         formatter: MetricValueFormatter? = nil,
         rules: ParseRules? = nil,
+        schemaVersion: Int = 1,
+        pipeline: TransformPipeline? = nil,
         created: Date = Date(),
         updated: Date? = nil,
         author: String? = nil,
@@ -172,6 +193,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
         self.request = request
         self.formatter = formatter
         self.rules = rules
+        self.schemaVersion = schemaVersion
+        self.pipeline = pipeline
         self.created = created
         self.updated = updated
         self.author = author
@@ -239,6 +262,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
             request: request,
             formatter: formatter,
             rules: rules,
+            schemaVersion: schemaVersion,
+            pipeline: pipeline,
             created: created.addingTimeInterval(1),
             updated: updated,
             author: author,
@@ -324,6 +349,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
             request: request,
             formatter: formatter,
             rules: rules,
+            schemaVersion: schemaVersion,
+            pipeline: pipeline,
             created: Date(),
             updated: nil,
             author: author,

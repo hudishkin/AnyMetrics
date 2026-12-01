@@ -4,10 +4,13 @@ public struct MetricContentView: View {
 
     public var metric: Metric
     public var matchWidgetMetrics: Bool
+    /// Remote fallback when a history point has no frozen local file.
+    public var resultImageURL: URL?
 
-    public init(metric: Metric, matchWidgetMetrics: Bool = false) {
+    public init(metric: Metric, matchWidgetMetrics: Bool = false, resultImageURL: URL? = nil) {
         self.metric = metric
         self.matchWidgetMetrics = matchWidgetMetrics
+        self.resultImageURL = resultImageURL
     }
 
     public var body: some View {
@@ -17,7 +20,8 @@ public struct MetricContentView: View {
             useGlassEffect: metric.resolvedAppearance.small.background.usesGlassEffect
                 && !matchWidgetMetrics
                 && !Bundle.isInWidget(),
-            matchWidgetMetrics: matchWidgetMetrics
+            matchWidgetMetrics: matchWidgetMetrics,
+            resultImageURL: resultImageURL
         )
     }
 }

@@ -51,6 +51,10 @@ struct GalleryView: View {
     private var didLogOpen = false
     @State
     private var formSession = MetricFormSession(tracksFunnel: true)
+    @State
+    private var showTopUp = false
+    @State
+    private var errorMessage: String?
 
     init(allowDismissed: Binding<Bool>, onPickMetric: ((Metric) -> Void)? = nil) {
         _allowDismissed = allowDismissed
@@ -63,6 +67,8 @@ struct GalleryView: View {
     var mainState: ViewState<MainView.Interactor>
     @ObservedObject
     private var session = AuthSession.shared
+    @State
+    private var isSearchFieldActive = false
 
     let columns = [
         GridItem(.flexible())
@@ -72,97 +78,9 @@ struct GalleryView: View {
         NavigationView {
             ZStack {
                 List {
-                    ZStack {
-                        NavigationLink(isActive: $showGenerate) {
-                            GenerateMetricView(
-                                jobID: generateJobID,
-                                reopen: generateReopen,
-                                onDismissResult: { resultDismissed = true },
-                                onRememberJob: { jobID in
-                                    resultDismissed = false
-                                    restoreJobID = jobID
-                                }
-                            )
-                            .id(generateRoute)
-                        } label: {
-                            EmptyView()
-                        }
-                        .opacity(0)
-
-                        Button(action: openGenerate) {
-                            HStack(spacing: 12) {
-                                GenerateAIAnimation()
-                                Text(AnyMetricsStrings.Metric.Add.generateAi)
-                                    .font(Constants.itemTitleFont)
-                                Spacer(minLength: 8)
-                                if let freeAttempts {
-                                    Text(freeAttempts)
-                                        .font(TopUpView.Constants.fontBadge)
-                                        .lineLimit(1)
-                                        .foregroundColor(TopUpView.Constants.badgeInk)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(
-                                            LinearGradient(
-                                                gradient: TopUpView.Constants.accent,
-                                                startPoint: .leading,
-                                                endPoint: .trailing
-                                            )
-                                        )
-                                        .clipShape(Capsule())
-                                        .layoutPriority(1)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
+                    if !isSearchFieldActive {
+                        catalogActionRows
                     }
-                    .accessibilityIdentifier("catalog.generateByAI")
-                    .tint(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-                    .listRowSeparator(.hidden)
-                    .modifier(GenerateAIBorder())
-
-                    NavigationLink(isActive: $showAddMenu) {
-                        MetricFormView(
-                            allowDismissed: $allowDismissed,
-                            formSession: formSession,
-                            action: { metric in
-                                formSession.markSaved()
-                                addCustomMetric(metric)
-                            }
-                        )
-                        .navigationTitle(AnyMetricsStrings.Addmetric.titleNew)
-                        .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        actionLabel(
-                            icon: Image(systemName: "plus"),
-                            title: AnyMetricsStrings.Metric.Add.manual
-                        )
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .galleryActionRow()
-
-                    NavigationLink(isActive: $showImportMenu) {
-                        ImportMetricView(onImported: { metric in
-                            showImportMenu = false
-                            saveMetric(
-                                metric,
-                                source: AnalyticsEvents.Source.imported,
-                                dismissGallery: true,
-                                storeInPersonal: true
-                            )
-                        })
-                        .navigationTitle(AnyMetricsStrings.Import.title)
-                        .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        actionLabel(
-                            icon: Image(systemName: "square.and.arrow.down"),
-                            title: AnyMetricsStrings.Metric.Add.importRow
-                        )
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .galleryActionRow()
 
                     Picker(AnyMetricsStrings.Catalog.personal, selection: $catalogTab) {
                         Text(AnyMetricsStrings.Catalog.personal).tag(CatalogTab.personal)
@@ -205,6 +123,9 @@ struct GalleryView: View {
                 }
 
             }
+            .background {
+                GallerySearchFocusObserver(isActive: $isSearchFieldActive)
+            }
             .padding(0)
             .navigationTitle(isPicker ? AnyMetricsStrings.Gallery.title : AnyMetricsStrings.Metric.Add.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -214,6 +135,21 @@ struct GalleryView: View {
                         presentationMode.wrappedValue.dismiss()
                     }
                 }
+            }
+            .onReceive(viewState.notifications) { notification in
+                if case .error(let message) = notification, !message.isEmpty {
+                    errorMessage = message
+                }
+            }
+            .alert(AnyMetricsStrings.Common.error, isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button(AnyMetricsStrings.Common.ok, role: .cancel) {
+                    errorMessage = nil
+                }
+            } message: {
+                Text(errorMessage ?? "")
             }
             .alert(
                 AnyMetricsStrings.Metric.Actions.sure,
@@ -243,6 +179,34 @@ struct GalleryView: View {
             .sheet(isPresented: $showSignInForGenerate, onDismiss: finishSignInForGenerate) {
                 ProfileView(dismissOnSignIn: true)
             }
+            .sheet(isPresented: $showTopUp) {
+                NavigationStack {
+                    TopUpView(
+                        balance: session.account?.balance ?? 0,
+                        paid: session.account?.paid ?? false,
+                        mode: .subscription,
+                        showsModePicker: false,
+                        onPurchased: {
+                            showTopUp = false
+                            viewState.trigger(.onAppear)
+                        }
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                ImpactHelper.impactButton()
+                                showTopUp = false
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundColor(AnyMetricsAsset.Assets.baseText.swiftUIColor)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(AnyMetricsStrings.Common.close)
+                        }
+                    }
+                }
+            }
 
 
         }
@@ -252,12 +216,16 @@ struct GalleryView: View {
             placement: .navigationBarDrawer(displayMode: catalogDetailIsOpen ? .automatic : .always)
         )
         .tint(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-        .onChange(of: searchText, perform: { newValue in
-            viewState.trigger(.search(newValue.trimmingCharacters(in: .whitespacesAndNewlines)))
+        .onChange(of: searchText, perform: { _ in
+            triggerCatalogSearch()
+        })
+        .onChange(of: mainState.state.personalMetrics, perform: { _ in
+            triggerCatalogSearch()
         })
         .onAppear {
             viewState.trigger(.onAppear)
             mainState.trigger(.migratePersonalCatalog)
+            triggerCatalogSearch()
             adoptGenerateRouteIfNeeded()
             if !didLogOpen {
                 didLogOpen = true
@@ -417,23 +385,25 @@ struct GalleryView: View {
 
     private var isSearching: Bool { !trimmedSearch.isEmpty }
 
-    private var filteredPersonal: [Metric] {
-        let metrics = mainState.state.personalMetrics.values.sorted { $0.created > $1.created }
-        let query = trimmedSearch.lowercased()
-        guard !query.isEmpty else { return metrics }
-        return metrics.filter { metric in
-            metric.title.lowercased().contains(query)
-                || metric.measure.lowercased().contains(query)
-                || metric.description?.lowercased().contains(query) == true
-        }
+    private var personalItems: [Metric] {
+        viewState.state.personalItems
     }
 
     private var showsNoResults: Bool {
         if viewState.state.showLoading { return false }
         if isSearching {
-            return filteredPersonal.isEmpty && viewState.state.galleryItems.isEmpty
+            return personalItems.isEmpty && viewState.state.galleryItems.isEmpty
         }
         return catalogTab == .gallery && viewState.state.showSendRequestMetric
+    }
+
+    private func triggerCatalogSearch() {
+        viewState.trigger(
+            .search(
+                trimmedSearch,
+                personal: Array(mainState.state.personalMetrics.values)
+            )
+        )
     }
 
     private var freeAttempts: String? {
@@ -451,21 +421,116 @@ struct GalleryView: View {
     }
 
     @ViewBuilder
+    private var catalogActionRows: some View {
+        ZStack {
+            NavigationLink(isActive: $showGenerate) {
+                GenerateMetricView(
+                    jobID: generateJobID,
+                    reopen: generateReopen,
+                    onDismissResult: { resultDismissed = true },
+                    onRememberJob: { jobID in
+                        resultDismissed = false
+                        restoreJobID = jobID
+                    }
+                )
+                .id(generateRoute)
+            } label: {
+                EmptyView()
+            }
+            .opacity(0)
+
+            Button(action: openGenerate) {
+                HStack(spacing: 12) {
+                    GenerateAIAnimation()
+                    Text(AnyMetricsStrings.Metric.Add.generateAi)
+                        .font(Constants.itemTitleFont)
+                    Spacer(minLength: 8)
+                    if let freeAttempts {
+                        Text(freeAttempts)
+                            .font(TopUpView.Constants.fontBadge)
+                            .lineLimit(1)
+                            .foregroundColor(TopUpView.Constants.badgeInk)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                LinearGradient(
+                                    gradient: TopUpView.Constants.accent,
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .clipShape(Capsule())
+                            .layoutPriority(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
+        }
+        .accessibilityIdentifier("catalog.generateByAI")
+        .tint(AnyMetricsAsset.Assets.baseText.swiftUIColor)
+        .listRowSeparator(.hidden)
+        .modifier(GenerateAIBorder())
+
+        NavigationLink(isActive: $showAddMenu) {
+            MetricFormView(
+                allowDismissed: $allowDismissed,
+                formSession: formSession,
+                action: { metric in
+                    formSession.markSaved()
+                    addCustomMetric(metric)
+                }
+            )
+            .navigationTitle(AnyMetricsStrings.Addmetric.titleNew)
+            .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            actionLabel(
+                icon: Image(systemName: "plus"),
+                title: AnyMetricsStrings.Metric.Add.manual
+            )
+        }
+        .buttonStyle(PlainButtonStyle())
+        .galleryActionRow()
+
+        NavigationLink(isActive: $showImportMenu) {
+            ImportMetricView(onImported: { metric in
+                showImportMenu = false
+                saveMetric(
+                    metric,
+                    source: AnalyticsEvents.Source.imported,
+                    dismissGallery: true,
+                    storeInPersonal: true
+                )
+            })
+            .navigationTitle(AnyMetricsStrings.Import.title)
+            .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            actionLabel(
+                icon: Image(systemName: "square.and.arrow.down"),
+                title: AnyMetricsStrings.Metric.Add.importRow
+            )
+        }
+        .buttonStyle(PlainButtonStyle())
+        .galleryActionRow()
+    }
+
+    @ViewBuilder
     private var personalRows: some View {
-        if filteredPersonal.isEmpty && !isSearching && catalogTab == .personal {
+        if personalItems.isEmpty && !isSearching && catalogTab == .personal {
             personalEmptyState
                 .listRowSeparator(.hidden)
                 .galleryListRowSurface()
-        } else if isSearching && !filteredPersonal.isEmpty {
+        } else if isSearching && !personalItems.isEmpty {
             Section {
-                ForEach(filteredPersonal, id: \.id) { metric in
+                ForEach(personalItems, id: \.id) { metric in
                     personalRow(metric)
                 }
             } header: {
                 Text(AnyMetricsStrings.Catalog.personal).font(Constants.sectionFont)
             }
-        } else if !filteredPersonal.isEmpty {
-            ForEach(filteredPersonal, id: \.id) { metric in
+        } else if !personalItems.isEmpty {
+            ForEach(personalItems, id: \.id) { metric in
                 personalRow(metric)
             }
         }
@@ -533,7 +598,11 @@ struct GalleryView: View {
                             removeMetric: { uuid in
                                 mainState.trigger(.removeMetric(uuid))
                             },
-                            alreadyAdded: !isPicker && mainState.state.metrics[metric.id] != nil
+                            alreadyAdded: !isPicker && mainState.state.metrics[metric.id] != nil,
+                            onLockedAdd: {
+                                ImpactHelper.impactButton()
+                                showTopUp = true
+                            }
                         )
                         .buttonStyle(PlainButtonStyle())
                         .listRowSeparator(.hidden)
@@ -639,12 +708,42 @@ private extension View {
     }
 }
 
-private struct GenerateAIAnimation: View {
-    private static let ink = Color(white: 0.17083333)
+private struct GallerySearchFocusObserver: View {
+    @Environment(\.isSearching)
+    private var isSearching
+    @Binding
+    var isActive: Bool
 
     var body: some View {
-        RobotFaceView(size: 16, kind: .widget, ink: Self.ink)
-            .frame(width: 16, height: 28)
+        Color.clear
+            .accessibilityHidden(true)
+            .onAppear { isActive = isSearching }
+            .onChange(of: isSearching) { searching in
+                withAnimation {
+                    isActive = searching
+                }
+            }
+    }
+}
+
+private struct GenerateAIAnimation: View {
+    private static let freeInk = Color(white: 0.17083333)
+
+    @ObservedObject
+    private var session = AuthSession.shared
+
+    private var isPro: Bool {
+        session.account?.subscription.pro == true
+    }
+
+    var body: some View {
+        RobotFaceView(
+            size: 16,
+            kind: .widget,
+            style: isPro ? .premium : .standard,
+            ink: isPro ? .white : Self.freeInk
+        )
+        .frame(width: 16, height: 28)
     }
 }
 

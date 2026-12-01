@@ -73,7 +73,12 @@ extension MetricFormView {
                 }
 
                 HStack(alignment: .center, spacing: Constants.zero, content: {
-                    Button(action: {
+                    PrimaryActionButton(
+                        title: viewState.state.isEdited
+                            ? AnyMetricsStrings.Addmetric.Button.save
+                            : AnyMetricsStrings.Addmetric.Button.add,
+                        isEnabled: enableNextButton()
+                    ) {
                         guard let metric = Metric(
                             formState: viewState.state,
                             requestState: requestViewState.state
@@ -82,19 +87,7 @@ extension MetricFormView {
                             return
                         }
                         action(metric)
-
-                    }, label: {
-                        Spacer()
-                        Text(viewState.state.isEdited ? AnyMetricsStrings.Addmetric.Button.save : AnyMetricsStrings.Addmetric.Button.add)
-                            .font(Constants.mainButtonFont).padding()
-                        Spacer()
-                    })
-                    .frame(maxWidth: .infinity)
-                    .foregroundColor(Constants.buttonTextColor)
-                    .background(Constants.buttonBackground)
-                    .cornerRadius(Constants.mainButtonCorner)
-                    .disabled(!enableNextButton())
-                    .opacity(opacityButton())
+                    }
                 })
                 .padding()
             }
@@ -324,10 +317,6 @@ extension MetricFormView {
                     styleImportError = AnyMetricsStrings.Addmetric.Design.importStyleError
                 }
             }
-        }
-
-        func opacityButton() -> CGFloat {
-            enableNextButton() ? Constants.opacityEnable : Constants.opacityDisable
         }
 
         func enableNextButton() -> Bool {

@@ -30,9 +30,10 @@ struct CreditOffer: Equatable, Identifiable, Sendable {
         var locale: Locale = .current
     }
 
-    /// Keeps packs this app sells. The highest-priced pack comes first.
-    static func listed(_ records: [Record]) -> [CreditOffer] {
+    /// Keeps packs this app sells for the given tier. The highest-priced pack comes first.
+    static func listed(_ records: [Record], forPro: Bool = false) -> [CreditOffer] {
         let known: [(Record, Int)] = records.compactMap { record in
+            guard CreditCatalog.isMember(record.id) == forPro else { return nil }
             guard let credits = CreditCatalog.credits(for: record.id), credits > 0 else { return nil }
             return (record, credits)
         }
@@ -85,15 +86,84 @@ enum CreditCatalog {
     static let products: [CreditProduct] = [
         CreditProduct(id: "app.anymetrics.credits.5", credits: 5),
         CreditProduct(id: "app.anymetrics.credits.15", credits: 15),
-        CreditProduct(id: "app.anymetrics.credits.40", credits: 40)
+        CreditProduct(id: "app.anymetrics.credits.40", credits: 40),
+        CreditProduct(id: "app.anymetrics.credits.5.member", credits: 5),
+        CreditProduct(id: "app.anymetrics.credits.15.member", credits: 15),
+        CreditProduct(id: "app.anymetrics.credits.40.member", credits: 40)
     ]
 
     static var identifiers: [String] {
         products.map(\.id)
     }
 
+    /// Member SKUs are the discounted Pro tier (`*.member`).
+    static func isMember(_ productID: String) -> Bool {
+        productID.hasSuffix(".member")
+    }
+
     static func credits(for productID: String) -> Int? {
         products.first { $0.id == productID }?.credits
+    }
+}
+
+/// Auto-renewable Pro. Product ids must match `APPLE_IAP_SUBSCRIPTION_PRODUCTS` on the server.
+enum SubscriptionCatalog {
+    static let products: [SubscriptionProduct] = [
+        SubscriptionProduct(id: "app.anymetrics.pro.monthly", period: .month)
+    ]
+
+    static var identifiers: [String] {
+        products.map(\.id)
+    }
+
+    static func contains(_ productID: String) -> Bool {
+        products.contains { $0.id == productID }
+    }
+}
+
+struct SubscriptionProduct: Equatable, Sendable {
+    var id: String
+    var period: SubscriptionOffer.Period
+}
+
+struct SubscriptionOffer: Equatable, Identifiable, Sendable {
+    enum Period: Equatable, Sendable {
+        case week
+        case month
+        case year
+        case unknown
+    }
+
+    var id: String
+    var displayName: String
+    var displayPrice: String
+    var period: Period
+
+    struct Record: Equatable, Sendable {
+        var id: String
+        var displayName: String
+        var displayPrice: String
+        var period: Period
+    }
+
+    /// Keeps only products this app sells as Pro.
+    static func listed(_ records: [Record]) -> [SubscriptionOffer] {
+        let known = Dictionary(uniqueKeysWithValues: SubscriptionCatalog.products.map { ($0.id, $0.period) })
+        return records.compactMap { record in
+            guard let fallback = known[record.id] else { return nil }
+            return SubscriptionOffer(
+                id: record.id,
+                displayName: record.displayName,
+                displayPrice: record.displayPrice,
+                period: record.period == .unknown ? fallback : record.period
+            )
+        }
+        .sorted { lhs, rhs in
+            let order = SubscriptionCatalog.identifiers
+            let li = order.firstIndex(of: lhs.id) ?? Int.max
+            let ri = order.firstIndex(of: rhs.id) ?? Int.max
+            return li < ri
+        }
     }
 }
 
@@ -104,10 +174,14 @@ enum CreditPurchaseError: Error, Equatable {
 }
 
 protocol CreditProductLoading: AnyObject {
-    func load() async throws -> [CreditOffer]
+    /// Loads credit packs. Pro accounts get the discounted `*.member` SKUs.
+    func load(forPro: Bool) async throws -> [CreditOffer]
+    func loadSubscriptions() async throws -> [SubscriptionOffer]
     func purchase(productID: String) async throws -> BuilderAPI.AppleTransactionResult
     /// Sends a transaction that was charged but not finished, then finishes it.
     func recover() async -> BuilderAPI.AppleTransactionResult?
+    /// Syncs with App Store and credits any unfinished transactions.
+    func restore() async throws -> BuilderAPI.AppleTransactionResult?
 }
 
 final class StoreKitCreditStore: CreditProductLoading {
@@ -115,24 +189,41 @@ final class StoreKitCreditStore: CreditProductLoading {
 
     private var products: [String: Product] = [:]
 
-    func load() async throws -> [CreditOffer] {
-        let loaded = try await Product.products(for: CreditCatalog.identifiers)
-        products = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, $0) })
-        return CreditOffer.listed(loaded.map { product in
-            CreditOffer.Record(
+    func load(forPro: Bool) async throws -> [CreditOffer] {
+        let loaded = try await refresh(CreditCatalog.identifiers)
+        return CreditOffer.listed(
+            loaded.map { product in
+                CreditOffer.Record(
+                    id: product.id,
+                    displayName: product.displayName,
+                    displayPrice: product.displayPrice,
+                    price: product.price,
+                    currencyCode: product.priceFormatStyle.currencyCode,
+                    locale: product.priceFormatStyle.locale
+                )
+            },
+            forPro: forPro
+        )
+    }
+
+    func loadSubscriptions() async throws -> [SubscriptionOffer] {
+        let loaded = try await refresh(SubscriptionCatalog.identifiers)
+        return SubscriptionOffer.listed(loaded.map { product in
+            SubscriptionOffer.Record(
                 id: product.id,
                 displayName: product.displayName,
                 displayPrice: product.displayPrice,
-                price: product.price,
-                currencyCode: product.priceFormatStyle.currencyCode,
-                locale: product.priceFormatStyle.locale
+                period: Self.period(for: product)
             )
         })
     }
 
     func purchase(productID: String) async throws -> BuilderAPI.AppleTransactionResult {
         if products[productID] == nil {
-            _ = try await load()
+            let ids = SubscriptionCatalog.contains(productID)
+                ? SubscriptionCatalog.identifiers
+                : CreditCatalog.identifiers
+            _ = try await refresh(ids)
         }
         guard let product = products[productID] else {
             throw CreditPurchaseError.unavailable
@@ -177,6 +268,33 @@ final class StoreKitCreditStore: CreditProductLoading {
             }
         }
         return latest
+    }
+
+    func restore() async throws -> BuilderAPI.AppleTransactionResult? {
+        try await AppStore.sync()
+        return await recover()
+    }
+
+    private func refresh(_ identifiers: [String]) async throws -> [Product] {
+        let loaded = try await Product.products(for: identifiers)
+        for product in loaded {
+            products[product.id] = product
+        }
+        return loaded
+    }
+
+    private static func period(for product: Product) -> SubscriptionOffer.Period {
+        guard let unit = product.subscription?.subscriptionPeriod.unit else { return .unknown }
+        switch unit {
+        case .day, .week:
+            return .week
+        case .month:
+            return .month
+        case .year:
+            return .year
+        @unknown default:
+            return .unknown
+        }
     }
 
     private static func verified<T>(_ result: VerificationResult<T>) throws -> T {

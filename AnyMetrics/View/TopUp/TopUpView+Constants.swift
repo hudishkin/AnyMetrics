@@ -12,7 +12,6 @@ extension TopUpView {
         static let textColor = AnyMetricsAsset.Assets.baseText.swiftUIColor
         static let secondaryColor = AnyMetricsAsset.Assets.secondaryText.swiftUIColor
         static let cardBackground = AnyMetricsAsset.Assets.galleryItemBackground.swiftUIColor
-        static let buttonText = AnyMetricsAsset.Assets.addMetricTint.swiftUIColor
         static let chipFill = AnyMetricsAsset.Assets.secondaryText.swiftUIColor.opacity(0.22)
         /// Dark type stays readable on the pastel badge in both color schemes.
         static let badgeInk = Color(red: 0.18, green: 0.12, blue: 0.08)

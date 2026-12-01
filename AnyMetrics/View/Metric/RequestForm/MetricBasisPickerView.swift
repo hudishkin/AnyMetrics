@@ -20,6 +20,7 @@ struct MetricBasisCatalog {
                 group.name.lowercased().contains(needle) || group.tags.lowercased().contains(needle)
             )
             return group.metrics.compactMap { metric in
+                guard !metric.lock else { return nil }
                 guard needle.isEmpty || groupMatches || Self.matches(metric, needle: needle) else {
                     return nil
                 }

@@ -13,8 +13,15 @@ public struct RobotFaceView: View {
         case notFound
     }
 
+    /// Fill under the face. Pro uses the dark mesh; everyone else keeps the pastel one.
+    public enum Style: Equatable {
+        case standard
+        case premium
+    }
+
     var size: CGFloat
     var kind: Kind
+    var style: Style
     var ink: Color
     /// When false, only the outline and eyes are drawn, so the face sits on the caller's background.
     var filled: Bool
@@ -26,6 +33,7 @@ public struct RobotFaceView: View {
     public init(
         size: CGFloat,
         kind: Kind = .glance,
+        style: Style = .standard,
         ink: Color = .white,
         filled: Bool = true,
         animated: Bool = true,
@@ -33,11 +41,13 @@ public struct RobotFaceView: View {
     ) {
         self.size = size
         self.kind = kind
+        self.style = style
         self.ink = ink
         self.filled = filled
         self.animated = animated
         self.loop = loop
         _take = State(initialValue: Take(kind: kind, loops: loop, started: Date()))
+        _renderedStyle = State(initialValue: style)
     }
 
     @Environment(\.accessibilityReduceMotion)
@@ -53,28 +63,75 @@ public struct RobotFaceView: View {
     /// The clip that was playing before the last switch; it keeps moving while the new one fades in.
     @State private var fading: Take?
     @State private var switchedAt = Date.distantPast
+    /// Style currently drawn. Trails `style` so a flip can swap the mesh at the midpoint.
+    @State private var renderedStyle: Style
+    @State private var flipDegrees: Double = 0
+    @State private var flipGeneration = 0
 
     private static let crossfade: TimeInterval = 0.45
     private static let breath: TimeInterval = 4.2
+    private static let flipHalf: TimeInterval = 0.22
 
     public var body: some View {
-        Group {
-            if animated {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
-                    face(pose(at: timeline.date, paused: reduceMotion))
+        clock
+            .frame(width: size, height: size)
+            .rotation3DEffect(
+                .degrees(flipDegrees),
+                axis: (x: 0, y: 1, z: 0),
+                perspective: 0.65
+            )
+            .accessibilityHidden(true)
+            .onAppear {
+                if take.kind != kind || take.loops != loop {
+                    take = Take(kind: kind, loops: loop, started: Date())
+                    fading = nil
                 }
-            } else {
-                face(restPose)
+                renderedStyle = style
+                flipDegrees = 0
+                flipGeneration += 1
+            }
+            .onChange(of: kind) { _ in restart() }
+            .onChange(of: loop) { _ in restart() }
+            .onChange(of: style) { newStyle in
+                flip(to: newStyle)
+            }
+    }
+
+    /// Periodic, not `.animation`: parent springs (bubble, layout) pause the animation schedule
+    /// and the face holds a frame until the next clip switch.
+    @ViewBuilder
+    private var clock: some View {
+        if animated, !reduceMotion {
+            TimelineView(.periodic(from: take.started, by: 1.0 / 30.0)) { timeline in
+                face(pose(at: timeline.date, paused: false))
+            }
+            .transaction { $0.animation = nil }
+        } else {
+            face(restPose)
+        }
+    }
+
+    private func flip(to newStyle: Style) {
+        guard newStyle != renderedStyle else { return }
+        if reduceMotion || !animated {
+            flipGeneration += 1
+            renderedStyle = newStyle
+            flipDegrees = 0
+            return
+        }
+        flipGeneration += 1
+        let token = flipGeneration
+        withAnimation(.easeIn(duration: Self.flipHalf)) {
+            flipDegrees = 90
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.flipHalf) {
+            guard token == flipGeneration else { return }
+            renderedStyle = newStyle
+            flipDegrees = -90
+            withAnimation(.easeOut(duration: Self.flipHalf)) {
+                flipDegrees = 0
             }
         }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-        .onAppear {
-            take = Take(kind: kind, loops: loop, started: Date())
-            fading = nil
-        }
-        .onChange(of: kind) { _ in restart() }
-        .onChange(of: loop) { _ in restart() }
     }
 
     private func restart() {
@@ -125,12 +182,16 @@ public struct RobotFaceView: View {
     private func face(_ pose: FacePose) -> some View {
         let inset = FaceLayout.padding * size
         let borderSide = size - inset * 2
-        let container = squircle(FaceLayout.corner * size)
-        let border = squircle(FaceLayout.corner * borderSide)
+        let outerRadius = FaceLayout.corner * size
+        /// Keep the white plate parallel to the outer icon curve (same as iOS app-icon inset).
+        let plateRadius = max(0, outerRadius - inset)
+        let container = squircle(outerRadius)
+        let border = squircle(plateRadius)
         return ZStack {
             if filled {
-                RobotMeshGradient(side: size)
+                RobotMeshGradient(side: size, style: renderedStyle)
                     .clipShape(container)
+                glassSheen(container)
             }
             ZStack {
                 mark(pose.left, side: borderSide)
@@ -138,7 +199,15 @@ public struct RobotFaceView: View {
             }
             .frame(width: borderSide, height: borderSide)
             .clipShape(border)
-            .overlay(border.strokeBorder(ink, lineWidth: FaceLayout.lineWidth * borderSide))
+            .overlay(
+                border.strokeBorder(ink, lineWidth: FaceLayout.lineWidth * borderSide)
+                    .shadow(
+                        color: inkLift.color,
+                        radius: inkLift.radius,
+                        x: 0,
+                        y: inkLift.y
+                    )
+            )
         }
         .frame(width: size, height: size)
         .scaleEffect(x: pose.scaleX, y: pose.scaleY)
@@ -146,11 +215,63 @@ public struct RobotFaceView: View {
         .offset(x: pose.headX * borderSide, y: pose.headY * borderSide)
     }
 
+    /// Soft drop so white ink lifts off the mesh; stronger on the dark Pro face.
+    private var inkLift: (color: Color, radius: CGFloat, y: CGFloat) {
+        let premium = renderedStyle == .premium
+        return (
+            color: .black.opacity(premium ? 0.55 : 0.2),
+            radius: size * (premium ? 0.03 : 0.016),
+            y: size * (premium ? 0.009 : 0.005)
+        )
+    }
+
+    /// Soft specular + rim so the mesh reads as a shallow glass slab, not a flat fill.
+    private func glassSheen(_ shape: RoundedRectangle) -> some View {
+        let highlight = renderedStyle == .premium ? 0.14 : 0.22
+        let shade = renderedStyle == .premium ? 0.12 : 0.06
+        return ZStack {
+            LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(highlight), location: 0),
+                    .init(color: .white.opacity(highlight * 0.28), location: 0.32),
+                    .init(color: .clear, location: 0.52),
+                    .init(color: .black.opacity(shade), location: 1)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(highlight * 1.15), location: 0),
+                    .init(color: .clear, location: 0.16)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            shape.strokeBorder(
+                LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(highlight * 1.4), location: 0),
+                        .init(color: .white.opacity(highlight * 0.35), location: 0.4),
+                        .init(color: .clear, location: 0.85)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: max(1, size * 0.011)
+            )
+        }
+        .clipShape(shape)
+        .allowsHitTesting(false)
+    }
+
     private func mark(_ mark: FaceMark, side: CGFloat) -> some View {
         let width = mark.size.width * side
         let height = mark.size.height * side
+        let lift = inkLift
         return squircle(min(width, height) * mark.corner)
             .fill(ink)
+            .shadow(color: lift.color, radius: lift.radius, x: 0, y: lift.y)
             .frame(width: width, height: height)
             .position(x: mark.center.x * side, y: mark.center.y * side)
     }
@@ -275,8 +396,6 @@ private func gaze(
     eyeScaleX: [(Double, CGFloat)],
     eyeScaleY: [(Double, CGFloat)],
     tilt: [(Double, CGFloat)] = [(0, 0)],
-    /// Positive opens the left eye wider than the right.
-    eyeBias: [(Double, CGFloat)] = [(0, 0)],
     headDelay: Double = 0,
     travel: (Double) -> Double = { $0 * $0 * (3 - 2 * $0) }
 ) -> FacePose {
@@ -285,7 +404,7 @@ private func gaze(
     let headFrame = max(0, frame - headDelay)
     let width = FaceLayout.eyeWidth * sample(eyeScaleX, frame)
     let height = FaceLayout.eyeHeight * sample(eyeScaleY, frame)
-    let bias = sample(eyeBias, frame)
+    let eye = CGSize(width: width, height: height)
     return FacePose(
         headX: sample(headX, headFrame, ease: travel) / FaceLayout.reference,
         headY: sample(headY, headFrame, ease: travel) / FaceLayout.reference,
@@ -294,11 +413,11 @@ private func gaze(
         tilt: sample(tilt, headFrame, ease: travel),
         left: FaceMark(
             center: CGPoint(x: FaceLayout.leftEye.x + shiftX, y: FaceLayout.leftEye.y + shiftY),
-            size: CGSize(width: width, height: height * (1 + bias))
+            size: eye
         ),
         right: FaceMark(
             center: CGPoint(x: FaceLayout.rightEye.x + shiftX, y: FaceLayout.rightEye.y + shiftY),
-            size: CGSize(width: width, height: height * (1 - bias))
+            size: eye
         )
     )
 }
@@ -307,7 +426,8 @@ private enum FaceLayout {
     static let reference: CGFloat = 201.38893
     static let outerReference: CGFloat = 231.15084
     static let padding: CGFloat = 14.88096 / outerReference
-    static let corner: CGFloat = 0.20
+    /// Close to the iOS app-icon continuous squircle (~27% of the outer side).
+    static let corner: CGFloat = 0.27
     static let lineWidth: CGFloat = 9.920637 / reference
     static let eyeWidth: CGFloat = 33.046156 / reference
     static let eyeHeight: CGFloat = 74.130567 / reference
@@ -325,11 +445,18 @@ public struct RobotGradientWash: View {
     }
 
     var direction: Direction
+    var style: RobotFaceView.Style
     var softness: CGFloat
     var opacity: CGFloat
 
-    public init(direction: Direction = .down, softness: CGFloat = 0.65, opacity: CGFloat = 1) {
+    public init(
+        direction: Direction = .down,
+        style: RobotFaceView.Style = .standard,
+        softness: CGFloat = 0.65,
+        opacity: CGFloat = 1
+    ) {
         self.direction = direction
+        self.style = style
         self.softness = softness
         self.opacity = opacity
     }
@@ -337,7 +464,7 @@ public struct RobotGradientWash: View {
     public var body: some View {
         GeometryReader { geo in
             let side = max(geo.size.width, geo.size.height)
-            RobotMeshGradient(side: side)
+            RobotMeshGradient(side: side, style: style)
                 .frame(width: side, height: side)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: meshAlignment)
                 .clipped()
@@ -407,17 +534,44 @@ public struct RobotGradientWash: View {
     }
 }
 
+/// Face fill shared with `RobotFaceView`, so a Pro surface can use the same mesh.
+public struct RobotFaceGradient: View {
+    public var style: RobotFaceView.Style
+
+    public init(style: RobotFaceView.Style) {
+        self.style = style
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            RobotMeshGradient(
+                side: max(proxy.size.width, proxy.size.height),
+                style: style
+            )
+        }
+    }
+}
+
 private struct RobotMeshGradient: View {
     var side: CGFloat
-
-    private let cream = Color(red: 1.0, green: 0.90, blue: 0.74)
-    private let yellow = Color(red: 0.98, green: 0.82, blue: 0.32)
-    private let green = Color(red: 0.78, green: 0.86, blue: 0.52)
-    private let orange = Color(red: 1.0, green: 0.52, blue: 0.24)
-    private let blue = Color(red: 0.55, green: 0.84, blue: 0.94)
+    var style: RobotFaceView.Style
 
     var body: some View {
-        ZStack {
+        switch style {
+        case .standard:
+            standard
+        case .premium:
+            premium
+        }
+    }
+
+    private var standard: some View {
+        let cream = Color(red: 1.0, green: 0.90, blue: 0.74)
+        let yellow = Color(red: 0.98, green: 0.82, blue: 0.32)
+        let green = Color(red: 0.78, green: 0.86, blue: 0.52)
+        let orange = Color(red: 1.0, green: 0.52, blue: 0.24)
+        let blue = Color(red: 0.55, green: 0.84, blue: 0.94)
+        return ZStack {
             cream
             RadialGradient(
                 gradient: Gradient(stops: [
@@ -461,24 +615,85 @@ private struct RobotMeshGradient: View {
             )
         }
     }
+
+    /// Near-black face for Pro. Soft graphite and cool edge light keep it from reading as a flat fill.
+    private var premium: some View {
+        let void = Color(red: 0.05, green: 0.05, blue: 0.06)
+        let graphite = Color(red: 0.16, green: 0.16, blue: 0.18)
+        let steel = Color(red: 0.22, green: 0.24, blue: 0.28)
+        let ember = Color(red: 0.28, green: 0.20, blue: 0.16)
+        return ZStack {
+            void
+            RadialGradient(
+                gradient: Gradient(stops: [
+                    .init(color: graphite, location: 0.0),
+                    .init(color: graphite.opacity(0.7), location: 0.4),
+                    .init(color: void.opacity(0), location: 0.95)
+                ]),
+                center: UnitPoint(x: 0.55, y: -0.1),
+                startRadius: side * 0.02,
+                endRadius: side * 0.7
+            )
+            RadialGradient(
+                gradient: Gradient(stops: [
+                    .init(color: steel.opacity(0.85), location: 0.0),
+                    .init(color: steel.opacity(0.35), location: 0.45),
+                    .init(color: .clear, location: 1.0)
+                ]),
+                center: UnitPoint(x: 0.08, y: 0.95),
+                startRadius: 0,
+                endRadius: side * 0.55
+            )
+            RadialGradient(
+                gradient: Gradient(stops: [
+                    .init(color: ember.opacity(0.55), location: 0.0),
+                    .init(color: ember.opacity(0.2), location: 0.4),
+                    .init(color: .clear, location: 0.9)
+                ]),
+                center: UnitPoint(x: 1.05, y: 0.45),
+                startRadius: 0,
+                endRadius: side * 0.5
+            )
+            RadialGradient(
+                gradient: Gradient(stops: [
+                    .init(color: Color.white.opacity(0.08), location: 0.0),
+                    .init(color: .clear, location: 1.0)
+                ]),
+                center: UnitPoint(x: 0.78, y: 0.12),
+                startRadius: 0,
+                endRadius: side * 0.28
+            )
+        }
+    }
 }
 
-/// 7.4s cycle at 60 fps: look left, right, up, blink, then a small nod.
+/// 7.4s cycle at 60 fps: quick saccades left / right / up, brief settles, then a small nod. No blinks.
 private enum Glance {
     static let eyeX: [(Double, CGFloat)] = [
-        (0, 0), (19, 0), (45, -11), (70, -11), (103, 11), (130, 11),
-        (161, 0), (185, 0), (212, 4), (254, 4), (274, 0), (444, 0)
+        (0, 0), (32, 0),
+        (44, -9), (52, -11), (82, -11), (90, -10),
+        (108, 8), (118, 11), (148, 11), (156, 10),
+        (176, 1), (188, 0), (214, 0),
+        (230, 3), (240, 4), (268, 4),
+        (286, 0), (444, 0)
     ]
     static let eyeY: [(Double, CGFloat)] = [
-        (0, 0), (130, 0), (160, -10), (185, -10), (212, -1), (254, -1),
-        (274, 0), (301, 0), (309, -1.49), (321, 3), (339, 0), (444, 0)
+        (0, 0), (188, 0),
+        (204, -7), (214, -10), (240, -10), (252, -8),
+        (268, -1), (286, 0),
+        (301, 0), (309, -1.49), (321, 3), (339, 0), (444, 0)
     ]
     static let headX: [(Double, CGFloat)] = [
-        (0, 0), (19, 0), (45, -2), (70, -2), (103, 2), (130, 2),
-        (161, 0), (185, 0), (212, 1), (254, 1), (274, 0), (444, 0)
+        (0, 0), (32, 0),
+        (52, -2), (90, -2),
+        (118, 2), (156, 2),
+        (188, 0), (214, 0),
+        (240, 1), (268, 1),
+        (286, 0), (444, 0)
     ]
     static let headY: [(Double, CGFloat)] = [
-        (0, 0), (130, 0), (160, -2), (185, -2), (212, 0),
+        (0, 0), (188, 0),
+        (214, -2), (252, -2), (286, 0),
         (301, 0), (309, -1.49), (321, 6), (339, -0.79), (351, 0), (444, 0)
     ]
     static let scaleX: [(Double, CGFloat)] = [
@@ -487,12 +702,8 @@ private enum Glance {
     static let scaleY: [(Double, CGFloat)] = [
         (0, 1), (301, 1), (321, 0.965), (351, 1), (444, 1)
     ]
-    static let eyeScaleX: [(Double, CGFloat)] = [
-        (0, 1), (254, 1), (272, 1.06), (287, 1), (444, 1)
-    ]
-    static let eyeScaleY: [(Double, CGFloat)] = [
-        (0, 1), (207, 1), (225, 0.68), (254, 0.68), (272, 1.12), (287, 1), (444, 1)
-    ]
+    static let eyeScaleX: [(Double, CGFloat)] = [(0, 1), (444, 1)]
+    static let eyeScaleY: [(Double, CGFloat)] = [(0, 1), (444, 1)]
 
     static func pose(at date: Date, started: Date, paused: Bool, loops: Bool) -> FacePose {
         gaze(
@@ -504,7 +715,9 @@ private enum Glance {
             scaleX: scaleX,
             scaleY: scaleY,
             eyeScaleX: eyeScaleX,
-            eyeScaleY: eyeScaleY
+            eyeScaleY: eyeScaleY,
+            headDelay: 5,
+            travel: inertia
         )
     }
 }
@@ -539,6 +752,13 @@ private enum WidgetTransform {
     ]
 
     private static let inset: CGFloat = 3.5
+    /// Same relative eye as Glance / Working / Awaiting — the old 3×7 marks read ~40% smaller.
+    private static let eyeSize = CGSize(
+        width: FaceLayout.eyeWidth * box,
+        height: FaceLayout.eyeHeight * box
+    )
+    private static let leftEye = CGPoint(x: FaceLayout.leftEye.x * box, y: FaceLayout.leftEye.y * box)
+    private static let rightEye = CGPoint(x: FaceLayout.rightEye.x * box, y: FaceLayout.rightEye.y * box)
     private static let valueSize = CGSize(width: 12, height: 9)
     private static let captionSize = CGSize(width: valueSize.width, height: 3.2)
     private static let valueCenter = CGPoint(
@@ -559,13 +779,13 @@ private enum WidgetTransform {
             scaleX: sample(scaleX, frame),
             scaleY: sample(scaleY, frame),
             left: shape(
-                from: (CGPoint(x: 9.5, y: 10.5), CGSize(width: 3, height: 7), 0.5),
+                from: (leftEye, eyeSize, 0.5),
                 to: (valueCenter, valueSize, 0.22),
                 amount: turned,
                 look: look
             ),
             right: shape(
-                from: (CGPoint(x: 20.5, y: 10.5), CGSize(width: 3, height: 7), 0.5),
+                from: (rightEye, eyeSize, 0.5),
                 to: (captionCenter, captionSize, 0.5),
                 amount: turned,
                 look: look
@@ -593,50 +813,50 @@ private enum WidgetTransform {
     }
 }
 
-/// Squints in once (0.5s), then loops a 6.2s scan: uneven looks along a "line", a blink that hides a big
-/// gaze shift, and a beat of concentration where one eye narrows and the head tilts.
+/// Squints in once (0.5s), then loops a 6.2s scan along a "line" with soft holds and a short
+/// concentration beat (lids drop a little, head tilts). No blinks.
 private enum Working {
     static let frames: Double = 400
     static let loopFrom: Double = 30
 
     static let eyeX: [(Double, CGFloat)] = [
         (0, 0), (30, 0),
-        (58, -14), (84, -15),
-        (112, 15), (128, 16),
-        (150, 9), (176, 8),
-        (206, -6), (230, -7),
-        (262, 12), (300, 13), (318, 12),
-        (352, 0), (400, 0)
+        (52, -12), (62, -13), (90, -13),
+        (108, 12), (118, 14), (140, 14),
+        (156, 7), (168, 6), (192, 6),
+        (210, -5), (222, -6), (248, -6),
+        (266, 10), (278, 11), (318, 11),
+        (344, 1), (360, 0), (400, 0)
     ]
     static let eyeY: [(Double, CGFloat)] = [
         (0, 0), (30, 1),
-        (58, -7), (84, -8),
-        (112, 4), (128, 5),
-        (150, 12), (176, 12),
-        (206, 13), (230, 13),
-        (262, -11), (300, -12), (318, -11),
-        (352, 1), (400, 1)
+        (52, -5), (62, -6), (90, -6),
+        (108, 3), (118, 4), (140, 4),
+        (156, 10), (168, 11), (192, 11),
+        (210, 11), (222, 12), (248, 12),
+        (266, -8), (278, -9), (318, -9),
+        (344, 1), (360, 1), (400, 1)
     ]
     static let headX: [(Double, CGFloat)] = [
         (0, 0), (30, 0),
-        (58, -3.5), (84, -3.8),
-        (112, 3.8), (128, 4),
-        (150, 2.4), (176, 2.2),
-        (206, -1.6), (230, -1.8),
-        (262, 3), (318, 3.2),
-        (352, 0), (400, 0)
+        (62, -3.2), (90, -3.2),
+        (118, 3.4), (140, 3.4),
+        (168, 1.8), (192, 1.6),
+        (222, -1.4), (248, -1.5),
+        (278, 2.6), (318, 2.8),
+        (360, 0), (400, 0)
     ]
     static let headY: [(Double, CGFloat)] = [
         (0, 0), (20, 1.4), (30, 1.4),
-        (58, -0.6), (84, -0.8),
-        (112, 2.4), (128, 2.6),
-        (150, 4.2), (176, 4.2),
-        (206, 4.4), (230, 4.4),
-        (262, -1.2), (318, -1.4),
-        (352, 1.4), (400, 1.4)
+        (62, -0.5), (90, -0.6),
+        (118, 2.0), (140, 2.2),
+        (168, 3.6), (192, 3.6),
+        (222, 3.8), (248, 3.8),
+        (278, -1.0), (318, -1.1),
+        (360, 1.4), (400, 1.4)
     ]
     static let tilt: [(Double, CGFloat)] = [
-        (0, 0), (262, 0), (284, 3), (318, 3), (352, 0), (400, 0)
+        (0, 0), (266, 0), (284, 2.5), (318, 2.5), (344, 0), (400, 0)
     ]
     static let scaleX: [(Double, CGFloat)] = [
         (0, 1), (30, 1.012), (400, 1.012)
@@ -645,16 +865,12 @@ private enum Working {
         (0, 1), (30, 0.984), (400, 0.984)
     ]
     static let eyeScaleX: [(Double, CGFloat)] = [
-        (0, 1), (8, 1), (30, 1.1), (400, 1.1)
+        (0, 1), (8, 1), (30, 1.06), (400, 1.06)
     ]
     static let eyeScaleY: [(Double, CGFloat)] = [
-        (0, 1), (8, 1), (30, 0.42),
-        (226, 0.42), (232, 0.08), (235, 0.08), (246, 0.42),
-        (276, 0.34), (318, 0.34), (340, 0.42),
-        (400, 0.42)
-    ]
-    static let eyeBias: [(Double, CGFloat)] = [
-        (0, 0), (262, 0), (284, 0.14), (318, 0.14), (340, 0), (400, 0)
+        (0, 1), (8, 1), (30, 0.52),
+        (266, 0.52), (284, 0.44), (318, 0.44), (344, 0.52),
+        (400, 0.52)
     ]
 
     static func pose(at date: Date, started: Date, paused: Bool, loops: Bool) -> FacePose {
@@ -672,59 +888,58 @@ private enum Working {
             eyeScaleX: eyeScaleX,
             eyeScaleY: eyeScaleY,
             tilt: tilt,
-            eyeBias: eyeBias,
             headDelay: 8,
             travel: inertia
         )
     }
 }
 
-/// Intro (4.2s): reads the bubble line by line, looks up, nods, and cocks the head with one eye a bit wider.
-/// Loop (5s): holds eye contact, blinks, glances back at the bubble, and gives a small encouraging nod.
+/// Intro (4.2s): reads the bubble line by line, looks up, nods, and cocks the head.
+/// Loop (5s): holds eye contact, glances back at the bubble, and gives a small encouraging nod. No blinks.
 private enum Awaiting {
     static let frames: Double = 550
     static let loopFrom: Double = 250
 
     static let eyeX: [(Double, CGFloat)] = [
         (0, 0), (44, 0),
-        (60, -5), (72, -5),
-        (92, 5), (112, 5),
+        (56, -4), (68, -5), (84, -5),
+        (98, 4), (110, 5), (130, 5),
         (148, 0), (250, 0),
-        (290, 1), (340, 1),
-        (362, 2), (384, 2),
-        (410, 0), (550, 0)
+        (286, 1), (340, 1),
+        (356, 2), (372, 2), (390, 2),
+        (414, 0), (550, 0)
     ]
     static let eyeY: [(Double, CGFloat)] = [
         (0, 0), (14, 0),
-        (44, 24), (92, 25), (118, 25),
-        (148, -1),
+        (40, 20), (52, 24), (118, 25),
+        (140, 4), (152, -1),
         (162, -5), (182, 4), (200, -3), (214, -1), (226, -2),
         (340, -2),
-        (362, 18), (384, 18),
-        (410, -2), (430, -2),
+        (356, 14), (372, 17), (390, 17),
+        (414, -1), (430, -2),
         (444, 1), (460, -2),
         (550, -2)
     ]
     static let headX: [(Double, CGFloat)] = [
         (0, 0), (44, 0),
-        (60, -1), (72, -1),
-        (92, 1), (112, 1),
+        (68, -1), (84, -1),
+        (110, 1), (130, 1),
         (148, 0), (550, 0)
     ]
     static let headY: [(Double, CGFloat)] = [
         (0, 0), (14, 0),
-        (44, 8), (118, 8),
-        (148, -1),
+        (52, 7), (118, 8),
+        (152, -1),
         (162, -2.5), (182, 9), (200, -1), (214, 2), (226, 0),
         (340, 0),
-        (362, 4), (384, 4),
-        (410, 0), (430, 0),
+        (372, 3.5), (390, 3.5),
+        (414, 0), (430, 0),
         (444, 3.5), (460, 0),
         (550, 0)
     ]
     static let tilt: [(Double, CGFloat)] = [
         (0, 0), (214, 0), (240, -4),
-        (340, -4), (362, -1), (384, -1), (420, -4),
+        (340, -4), (372, -1), (390, -1), (420, -4),
         (550, -4)
     ]
     static let scaleX: [(Double, CGFloat)] = [
@@ -737,19 +952,14 @@ private enum Awaiting {
         (550, 1)
     ]
     static let eyeScaleX: [(Double, CGFloat)] = [
-        (0, 1), (148, 1), (162, 1.03), (550, 1.03)
+        (0, 1), (148, 1), (162, 1.02), (550, 1.02)
     ]
     static let eyeScaleY: [(Double, CGFloat)] = [
         (0, 1), (14, 1),
-        (44, 0.86), (118, 0.86),
-        (148, 1.06),
-        (300, 1.06), (306, 0.1), (308, 0.1), (320, 1.06),
-        (340, 1.06), (362, 0.9), (384, 0.9), (410, 1.06),
-        (496, 1.06), (502, 0.1), (504, 0.1), (516, 1.06),
-        (550, 1.06)
-    ]
-    static let eyeBias: [(Double, CGFloat)] = [
-        (0, 0), (214, 0), (240, 0.07), (550, 0.07)
+        (44, 0.88), (118, 0.88),
+        (148, 1.03),
+        (340, 1.03), (372, 0.94), (390, 0.94), (414, 1.03),
+        (550, 1.03)
     ]
 
     static func pose(at date: Date, started: Date, paused: Bool, loops: Bool) -> FacePose {
@@ -767,7 +977,6 @@ private enum Awaiting {
             eyeScaleX: eyeScaleX,
             eyeScaleY: eyeScaleY,
             tilt: tilt,
-            eyeBias: eyeBias,
             headDelay: 6,
             travel: inertia
         )
@@ -775,36 +984,36 @@ private enum Awaiting {
 }
 
 /// Intro (2.8s): breathes in, sinks on the exhale with heavy lids, then looks away and down with a slight tilt.
-/// Loop (4s): stays in that mood with a slow blink and a small sigh.
+/// Loop (4s): stays in that mood with a small sigh. No blinks.
 private enum NotFound {
     static let frames: Double = 410
     static let loopFrom: Double = 170
 
     static let eyeX: [(Double, CGFloat)] = [
         (0, 0), (124, 0),
-        (160, -7), (170, -7),
-        (230, -8), (380, -7), (410, -7)
+        (148, -5), (164, -7), (200, -7),
+        (230, -8), (300, -7), (380, -7), (410, -7)
     ]
     static let eyeY: [(Double, CGFloat)] = [
         (0, 0), (10, 0),
         (36, -4),
         (100, 18), (124, 16),
-        (160, 17), (170, 17),
-        (230, 18), (380, 17), (410, 17)
+        (148, 16), (164, 17), (200, 17),
+        (230, 18), (300, 17), (380, 17), (410, 17)
     ]
     static let headX: [(Double, CGFloat)] = [
-        (0, 0), (124, 0), (160, -1.6), (410, -1.6)
+        (0, 0), (124, 0), (164, -1.6), (410, -1.6)
     ]
     static let headY: [(Double, CGFloat)] = [
         (0, 0), (10, 0),
         (36, -1.5),
         (100, 10), (124, 8.5),
-        (160, 9), (300, 9),
+        (164, 9), (300, 9),
         (316, 8), (346, 10), (370, 9),
         (410, 9)
     ]
     static let tilt: [(Double, CGFloat)] = [
-        (0, 0), (124, 0), (160, 3), (410, 3)
+        (0, 0), (124, 0), (164, 3), (410, 3)
     ]
     static let scaleX: [(Double, CGFloat)] = [
         (0, 1), (10, 1), (36, 0.995), (100, 1.02), (124, 1.012), (410, 1.012)
@@ -817,17 +1026,13 @@ private enum NotFound {
         (410, 0.965)
     ]
     static let eyeScaleX: [(Double, CGFloat)] = [
-        (0, 1), (36, 0.98), (100, 1.06), (410, 1.06)
+        (0, 1), (36, 0.98), (100, 1.04), (410, 1.04)
     ]
     static let eyeScaleY: [(Double, CGFloat)] = [
         (0, 1), (10, 1),
-        (36, 1.06),
-        (100, 0.6), (124, 0.64),
-        (250, 0.64), (262, 0.08), (268, 0.08), (288, 0.64),
-        (410, 0.64)
-    ]
-    static let eyeBias: [(Double, CGFloat)] = [
-        (0, 0), (124, 0), (160, -0.06), (410, -0.06)
+        (36, 1.04),
+        (100, 0.62), (124, 0.66),
+        (410, 0.66)
     ]
 
     static func pose(at date: Date, started: Date, paused: Bool, loops: Bool) -> FacePose {
@@ -845,7 +1050,6 @@ private enum NotFound {
             eyeScaleX: eyeScaleX,
             eyeScaleY: eyeScaleY,
             tilt: tilt,
-            eyeBias: eyeBias,
             headDelay: 7,
             travel: inertia
         )
@@ -871,4 +1075,19 @@ private enum NotFound {
     }
     .padding(32)
     .background(Color.black)
+}
+
+#Preview("Premium") {
+    VStack(alignment: .center, spacing: 24) {
+        HStack(alignment: .center, spacing: 24) {
+            RobotFaceView(size: 88, kind: .glance, style: .standard)
+            RobotFaceView(size: 88, kind: .glance, style: .premium)
+        }
+        HStack(alignment: .center, spacing: 24) {
+            RobotFaceView(size: 88, kind: .widget, style: .standard)
+            RobotFaceView(size: 88, kind: .widget, style: .premium)
+        }
+    }
+    .padding(32)
+    .background(Color(red: 0.12, green: 0.12, blue: 0.13))
 }

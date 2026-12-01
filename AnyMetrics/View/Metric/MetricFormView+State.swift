@@ -81,6 +81,9 @@ extension MetricFormView {
         var author: String?
         var description: String?
         var website: URL?
+        /// Preserved from AI/import; not edited in the form UI yet.
+        var schemaVersion: Int = 1
+        var pipeline: TransformPipeline?
     }
 
     enum VAction: ActionProtocol {
@@ -116,7 +119,9 @@ extension Metric {
         if requestState.resultKind == .image {
             return true
         }
-        return requestState.typeMetric == .checkStatus || !formState.parseRules.isEmpty
+        if requestState.typeMetric == .checkStatus { return true }
+        if formState.pipeline != nil, formState.schemaVersion >= 2 { return true }
+        return !formState.parseRules.isEmpty
     }
 
     /// Suggested title from the request URL host (e.g. `api.example.com`).
@@ -179,6 +184,8 @@ extension Metric {
                 type: formState.typeRule,
                 value: formState.parseConfigurationValue,
                 caseSensitive: formState.caseSensitive),
+            schemaVersion: formState.schemaVersion,
+            pipeline: formState.pipeline,
             created: formState.created,
             updated: formState.isNew ? nil : Date(),
             author: formState.author,

@@ -12,9 +12,11 @@ extension ProfileView {
         static let secondaryColor = AnyMetricsAsset.Assets.secondaryText.swiftUIColor
         static let cardBackground = AnyMetricsAsset.Assets.galleryItemBackground.swiftUIColor
         static let fontTitle = Font.system(size: 28, weight: .semibold, design: .default)
+        static let fontBalance = Font.system(size: 48, weight: .bold, design: .default)
         static let fontBody = Font.system(size: 16, weight: .regular, design: .default)
         static let fontRow = Font.system(size: 17, weight: .medium, design: .default)
         static let fontValue = Font.system(size: 15, weight: .regular, design: .default)
+        static let fontButton = Font.system(size: 15, weight: .semibold, design: .default)
         static let avatarInitial = Color(red: 0.18, green: 0.12, blue: 0.08)
         static let avatarGradient = LinearGradient(
             colors: [

@@ -98,16 +98,18 @@ Products and credits are listed in [`CreditProducts.swift`](../AnyMetrics/Servic
 
 | Method | Path | Auth | Success | Body → Response |
 |---|---|---|---|---|
-| `POST` | `/v1/metrics/generate` | Bearer | `202` | `{ prompt, locale?, sourceUrl? }` → `{ jobId, status }` |
+| `POST` | `/v1/metrics/generate` | Bearer | `202` | `{ prompt, locale?, sourceUrl?, sourceMetric? }` → `{ jobId, status }` |
 | `GET` | `/v1/jobs` | Bearer | `200` | → `{ jobs: [JobSummary] }` |
 | `GET` | `/v1/jobs/{id}` | Bearer | `200` | → Job |
 | `POST` | `/v1/jobs/{id}/answer` | Bearer | `202` | `{ text }` → `{ jobId, status }` |
 | `POST` | `/v1/jobs/{id}/cancel` | Bearer | `200` | → `{ jobId, status }` |
 
 - `generate` sends an `Idempotency-Key` header. A retried request with the same key must return the same job, not start and charge a second one.
+- `sourceMetric` updates an existing metric: the agent keeps its URL and applies `prompt` to parse rules, title, and measure. Shape matches validate input (`MetricInput`); `request.headers` may be omitted. When both `sourceUrl` and `sourceMetric` are set, the URLs must match or the server returns `400 INVALID_SCHEMA`.
 - `?test=1` on `generate` starts a simulated job (Debug builds, Dev Menu). Jobs report it back as `simulation: true`.
 - Job ids in paths are lowercase UUIDs.
 - The client polls `GET /v1/jobs/{id}` once a second while the status is `queued` or `running`, backing off up to 15 seconds after errors.
+- When `question.allowsFreeText` is `false`, send exactly one of `question.options` as `answer`; any other text is `400`.
 
 Job statuses: `queued`, `running`, `needs_input`, `completed`, `failed`, `cancelled`.
 
@@ -116,7 +118,7 @@ Job (fields other than `jobId`, `status`, `prompt`, `createdAt` are optional):
 | Field | Meaning |
 |---|---|
 | `dialog` | Questions asked so far, oldest first: `{ question, askedAt, answer?, answeredAt? }` |
-| `question` | Open question while `needs_input`: `{ text, options?, allowsFreeText }` |
+| `question` | Open question while `needs_input`: `{ text, options, allowsFreeText, optionPreviews? }`. Non-empty `options` are answer buttons (send that exact string). Empty `options` means free text only. When `allowsFreeText` is `false`, disable free-text input and only accept a choice from `options`. When `optionPreviews` is present, match each preview’s `option` to `options` and show `url` (and optional `snippet`) so the user can open the source before answering. |
 | `result` | On `completed`: `{ metric, validation, source }` |
 | `draft` | Metric found but not yet validated: `{ metric, validated }` |
 | `alternative` | A metric that needs something from the user: `{ reason, metric, requirement }` |

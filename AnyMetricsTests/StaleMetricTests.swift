@@ -258,6 +258,109 @@ final class StaleMetricTests: XCTestCase {
         }
     }
 
+    func testClipboardCopiesStoredTextForEveryContentType() {
+        let cases: [(TypeMetric, String)] = [
+            (.json, "64000"),
+            (.web, "Headline"),
+            (.csv, "12"),
+            (.rss, "Feed item"),
+            (.atom, "Entry"),
+            (.xml, "3.1"),
+        ]
+        for (type, value) in cases {
+            let metric = Metric(
+                id: UUID(),
+                title: "T",
+                measure: "USD",
+                type: type,
+                result: value
+            )
+            XCTAssertEqual(
+                clipboard(metric),
+                .text(value),
+                "\(type.rawValue) should copy the stored value, not the measure"
+            )
+        }
+    }
+
+    func testClipboardCopiesStatusLabelsInsteadOfTheEmptyResult() {
+        let good = Metric(
+            id: UUID(),
+            title: "API",
+            measure: "",
+            type: .checkStatus,
+            result: "",
+            resultWithError: false
+        )
+        var bad = good
+        bad.resultWithError = true
+
+        XCTAssertEqual(clipboard(good), .text("Good"))
+        XCTAssertEqual(clipboard(bad), .text("Bad"))
+    }
+
+    func testClipboardCopiesRuleVerdictNotTheParsedText() {
+        let metric = Metric(
+            id: UUID(),
+            title: "Health",
+            measure: "",
+            type: .json,
+            result: "200",
+            rules: ParseRules(type: .equal, value: "200")
+        )
+        XCTAssertEqual(clipboard(metric), .text("Good"))
+    }
+
+    func testClipboardCopiesEmptyAndErrorLabelsWhenThereIsNoValue() {
+        let empty = sample(result: "", refreshFailed: false, updated: nil)
+        XCTAssertEqual(clipboard(empty), .text("N/A"))
+
+        let failed = sample(result: "", refreshFailed: true, updated: Date())
+        XCTAssertEqual(clipboard(failed), .text("Error"))
+    }
+
+    func testClipboardKeepsTheLastNumberAfterAFailedRefresh() {
+        let metric = sample(result: "12000", refreshFailed: true, updated: Date())
+        XCTAssertEqual(clipboard(metric), .text("12000"))
+    }
+
+    func testClipboardCopiesTheImageFileInsteadOfThePlaceholder() {
+        let metric = Metric(
+            id: UUID(),
+            title: "Photo",
+            measure: "",
+            type: .web,
+            resultKind: .image,
+            result: "",
+            resultImagePath: "photo.jpg"
+        )
+        XCTAssertEqual(
+            clipboard(metric, imageExists: { $0 == "photo.jpg" }),
+            .image(relativePath: "photo.jpg")
+        )
+    }
+
+    func testClipboardCopiesErrorWhenTheImageFileIsMissing() {
+        let missing = Metric(
+            id: UUID(),
+            title: "Photo",
+            measure: "",
+            type: .web,
+            resultKind: .image,
+            resultImagePath: "missing.jpg"
+        )
+        XCTAssertEqual(clipboard(missing, imageExists: { _ in false }), .text("Error"))
+
+        let neverFetched = Metric(
+            id: UUID(),
+            title: "Photo",
+            measure: "",
+            type: .json,
+            resultKind: .image
+        )
+        XCTAssertEqual(clipboard(neverFetched, imageExists: { _ in false }), .text("N/A"))
+    }
+
     func testInvalidIntervalsReturnZeroPhaseAndDoNotCrash() {
         let id = UUID()
         let now = Date(timeIntervalSince1970: 1_700_000_000)
@@ -268,6 +371,20 @@ final class StaleMetricTests: XCTestCase {
         XCTAssertEqual(WidgetRefreshSchedule.phaseOffset(metricId: id, interval: .infinity), 0)
         XCTAssertEqual(WidgetRefreshSchedule.nextRefresh(from: now, interval: .nan, metricId: id), now)
         XCTAssertEqual(WidgetRefreshSchedule.nextRefresh(from: now, interval: 0, metricId: id), now)
+    }
+
+    private func clipboard(
+        _ metric: Metric,
+        imageExists: @escaping (String) -> Bool = { _ in false }
+    ) -> MetricClipboardValue {
+        MetricDisplayHelpers.clipboardValue(
+            for: metric,
+            goodLabel: "Good",
+            badLabel: "Bad",
+            emptyLabel: "N/A",
+            errorLabel: "Error",
+            imageExists: imageExists
+        )
     }
 
     private func sample(

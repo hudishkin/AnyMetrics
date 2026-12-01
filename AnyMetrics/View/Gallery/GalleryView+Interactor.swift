@@ -21,6 +21,11 @@ extension GalleryView {
 
         private var allGallery: [GalleryItem] = []
         private var tokens = Set<AnyCancellable>()
+        private var searchTask: Task<Void, Never>?
+        private var lastQuery = ""
+        private var lastPersonal: [Metric] = []
+
+        private static let searchDebounceNanos: UInt64 = 150_000_000
 
         @MainActor
         func execute(
@@ -31,8 +36,8 @@ extension GalleryView {
             switch action {
             case .onAppear:
                 load(updater: updater)
-            case .search(let text):
-                search(text: text, updater: updater)
+            case .search(let text, let personal):
+                search(text: text, personal: personal, updater: updater)
             }
         }
 
@@ -49,54 +54,97 @@ extension GalleryView {
                     }
 
                     if case .failure(let error) = result {
-                        debugPrint(error.localizedDescription)
-                        self?.notifications.send(.error(error.localizedDescription))
+                        let message = Self.message(for: error)
+                        debugPrint(message)
+                        self?.notifications.send(.error(message))
                     }
                 } receiveValue: { [weak self] metrics in
-                    self?.allGallery = metrics
+                    guard let self else { return }
+                    self.allGallery = metrics
+                    let query = self.lastQuery
+                    let personal = self.lastPersonal
                     Task { @MainActor in
-                        await updater {
-                            $0.galleryItems = metrics
-                            $0.showSendRequestMetric = metrics.isEmpty
+                        if query.isEmpty {
+                            await updater {
+                                $0.galleryItems = metrics
+                                $0.showSendRequestMetric = metrics.isEmpty
+                            }
+                        } else {
+                            let personalResult = CatalogSearch.personal(metrics: personal, query: query)
+                            let galleryResult = CatalogSearch.gallery(items: metrics, query: query)
+                            await updater {
+                                $0.personalItems = personalResult
+                                $0.galleryItems = galleryResult
+                                $0.showSendRequestMetric = false
+                            }
                         }
                     }
                 }
                 .store(in: &tokens)
         }
 
-        private func search(text: String, updater: @escaping StateUpdater<S>) {
-            guard !text.isEmpty else {
-                Task { @MainActor in
+        private func search(
+            text: String,
+            personal: [Metric],
+            updater: @escaping StateUpdater<S>
+        ) {
+            searchTask?.cancel()
+
+            let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            lastQuery = query
+            lastPersonal = personal
+
+            if query.isEmpty {
+                let sortedPersonal = personal.sorted { $0.created > $1.created }
+                let gallery = allGallery
+                searchTask = Task { @MainActor in
                     await updater {
-                        $0.showSendRequestMetric = false
-                        $0.galleryItems = self.allGallery
+                        $0.personalItems = sortedPersonal
+                        $0.galleryItems = gallery
+                        $0.showSendRequestMetric = gallery.isEmpty
                     }
                 }
                 return
             }
 
-            let source = allGallery
-            DispatchQueue.global(qos: .utility).async {
-                var result: [GalleryItem] = []
-                let searchText = text.lowercased()
-                for value in source {
-                    if value.name.lowercased().contains(searchText) || value.tags.lowercased().contains(searchText) {
-                        result.append(value)
-                    } else {
-                        let metrics = value.metrics.filter { $0.title.lowercased().contains(searchText) }
-                        if !metrics.isEmpty {
-                            result.append(GalleryItem(name: value.name, tags: value.tags, metrics: metrics))
-                        }
-                    }
+            let gallerySource = allGallery
+            searchTask = Task(priority: .utility) {
+                do {
+                    try await Task.sleep(nanoseconds: Self.searchDebounceNanos)
+                } catch {
+                    return
                 }
+                guard !Task.isCancelled else { return }
 
-                Task { @MainActor in
-                    await updater {
-                        $0.showSendRequestMetric = result.isEmpty
-                        $0.galleryItems = result
-                    }
+                let personalResult = CatalogSearch.personal(metrics: personal, query: query)
+                let galleryResult = CatalogSearch.gallery(items: gallerySource, query: query)
+                guard !Task.isCancelled else { return }
+
+                await updater {
+                    $0.personalItems = personalResult
+                    $0.galleryItems = galleryResult
+                    $0.showSendRequestMetric = false
                 }
             }
+        }
+
+        private static func message(for error: Error) -> String {
+            if let client = error as? BuilderAPI.ClientError {
+                if let text = client.failure?.message, !text.isEmpty {
+                    return text
+                }
+                switch client {
+                case .missingSession:
+                    return AnyMetricsStrings.Error.httpStatus(401)
+                case .status(let code, _):
+                    return AnyMetricsStrings.Error.httpStatus(code)
+                case .transport(let urlError):
+                    return ErrorMessageFormatter.message(for: urlError as Error)
+                case .invalidResponse:
+                    return AnyMetricsStrings.Error.invalidResponse
+                }
+            }
+            return ErrorMessageFormatter.message(for: error)
         }
     }
 }

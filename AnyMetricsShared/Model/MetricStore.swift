@@ -38,13 +38,16 @@ extension Metrics: RawRepresentable {
 open class MetricStore {
     private let defaults: UserDefaults?
     private let key: String
+    public let history: MetricHistoryStore
 
     public init(
         defaults: UserDefaults? = UserDefaults(suiteName: AppConfig.group),
-        key: String = AppConfig.metricsKey
+        key: String = AppConfig.metricsKey,
+        history: MetricHistoryStore? = nil
     ) {
         self.defaults = defaults
         self.key = key
+        self.history = history ?? MetricHistoryStore()
     }
 
     public var metrics: Metrics {
@@ -72,6 +75,15 @@ open class MetricStore {
         var localMetrics = metrics
         localMetrics[metric.id] = metric
         metrics = localMetrics
+        // App installs, theme saves, and refreshes all go through here.
+        history.recordIfChanged(metrics[metric.id] ?? metric)
+    }
+
+    /// Puts the dashboard value into history for metrics that never refreshed after history shipped.
+    public func seedHistoryFromLibrary() {
+        for metric in metrics.values {
+            history.seedCurrentValue(metric)
+        }
     }
 
     /// Keeps a newer successful value when a slower refresh finishes later and fails.
@@ -80,6 +92,8 @@ open class MetricStore {
     public func saveRefresh(_ metric: Metric) -> Metric {
         guard let existing = metrics[metric.id] else { return metric }
         if Self.shouldKeepStored(existing, insteadOf: metric) {
+            // Failed refresh still leaves the old value on screen — keep history in sync.
+            history.seedCurrentValue(existing)
             return existing
         }
         addMetric(metric: metric)
@@ -102,6 +116,7 @@ open class MetricStore {
         removeFromLibrary(id: id)
         WidgetBackgroundStore.shared.deleteAll(for: id)
         MetricResultImageStore.shared.deleteAll(for: id)
+        history.remove(id: id)
     }
 
     /// Drops the metric from this library and leaves its widget files in place.

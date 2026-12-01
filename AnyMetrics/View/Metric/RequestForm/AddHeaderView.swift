@@ -1,14 +1,10 @@
 import SwiftUI
 
 fileprivate enum Constants {
-    static let font = Font.system(size: 17, weight: .semibold, design: .default)
     static let imageArrow = Image(systemName: "arrow.right")
     static let spacing: CGFloat = 0
     static let buttonInset = EdgeInsets(top: 20, leading: -20, bottom: 0, trailing: -20)
     static let formInset = EdgeInsets(top: -20, leading: 0, bottom: 0, trailing: 0)
-    static let buttonCorner: CGFloat = 50
-    static let opacityDisable: CGFloat = 0.4
-    static let opacityEnable: CGFloat = 1.0
 }
 
 struct AddHeaderView: View {
@@ -106,22 +102,13 @@ struct AddHeaderView: View {
                                 .frame(maxHeight: .infinity)
                         }
                         HStack(alignment: .center, spacing: Constants.spacing, content: {
-                            Button(action: {
+                            PrimaryActionButton(
+                                title: actionButtonTitle,
+                                isEnabled: !(headerName.isEmpty || headerValue.isEmpty)
+                            ) {
                                 action(headerName, headerValue)
                                 presentationMode.wrappedValue.dismiss()
-                            }, label: {
-                                Spacer()
-                                Text(actionButtonTitle)
-                                    .font(Constants.font)
-                                    .padding()
-                                Spacer()
-                            })
-                                .frame(maxWidth: .infinity)
-                                .foregroundColor(AnyMetricsAsset.Assets.addMetricTint.swiftUIColor)
-                                .background(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-                                .cornerRadius(Constants.buttonCorner)
-                                .disabled(headerName.isEmpty || headerValue.isEmpty)
-                                .opacity(opacityButton())
+                            }
                         })
                         .padding(Constants.buttonInset)
                     }
@@ -145,10 +132,6 @@ struct AddHeaderView: View {
             }
             .listStyle(PlainListStyle())
         }
-    }
-
-    func opacityButton() -> CGFloat {
-        return (headerName.isEmpty || headerValue.isEmpty) ? Constants.opacityDisable : Constants.opacityEnable
     }
 }
 

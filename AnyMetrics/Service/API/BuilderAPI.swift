@@ -1,4 +1,5 @@
 import Foundation
+import AnyMetricsShared
 
 /// Wire types for the AnyMetrics AI Builder API.
 enum BuilderAPI {
@@ -57,10 +58,56 @@ enum BuilderAPI {
         var name: String?
     }
 
+    /// Pro subscription on the account. Independent of credit purchases (`paid` / `balance`).
+    struct Subscription: Decodable, Equatable {
+        enum Status: String, Decodable, Equatable {
+            case none, active, grace, expired, revoked
+        }
+
+        var status: Status
+        var provider: String?
+        var productId: String?
+        var currentPeriodEnd: Date?
+        var graceEndsAt: Date?
+        var autoRenewing: Bool?
+        /// True while active or in grace. Unlocks Pro gallery cards.
+        var pro: Bool
+
+        static let none = Subscription(
+            status: .none,
+            provider: nil,
+            productId: nil,
+            currentPeriodEnd: nil,
+            graceEndsAt: nil,
+            autoRenewing: nil,
+            pro: false
+        )
+    }
+
     struct Account: Decodable, Equatable {
         var user: User
         var balance: Int
         var paid: Bool
+        var subscription: Subscription
+
+        private enum CodingKeys: String, CodingKey {
+            case user, balance, paid, subscription
+        }
+
+        init(user: User, balance: Int, paid: Bool, subscription: Subscription = .none) {
+            self.user = user
+            self.balance = balance
+            self.paid = paid
+            self.subscription = subscription
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            user = try container.decode(User.self, forKey: .user)
+            balance = try container.decode(Int.self, forKey: .balance)
+            paid = try container.decode(Bool.self, forKey: .paid)
+            subscription = try container.decodeIfPresent(Subscription.self, forKey: .subscription) ?? .none
+        }
     }
 
     struct Session: Decodable, Equatable {
@@ -68,15 +115,53 @@ enum BuilderAPI {
         var user: User
         var balance: Int
         var paid: Bool
+        var subscription: Subscription
+
+        private enum CodingKeys: String, CodingKey {
+            case token, user, balance, paid, subscription
+        }
 
         var account: Account {
-            Account(user: user, balance: balance, paid: paid)
+            Account(user: user, balance: balance, paid: paid, subscription: subscription)
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            token = try container.decode(String.self, forKey: .token)
+            user = try container.decode(User.self, forKey: .user)
+            balance = try container.decode(Int.self, forKey: .balance)
+            paid = try container.decode(Bool.self, forKey: .paid)
+            subscription = try container.decodeIfPresent(Subscription.self, forKey: .subscription) ?? .none
         }
     }
 
     struct Billing: Decodable, Equatable {
         var balance: Int
         var paid: Bool
+        var subscription: Subscription
+
+        private enum CodingKeys: String, CodingKey {
+            case balance, paid, subscription
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            balance = try container.decode(Int.self, forKey: .balance)
+            paid = try container.decode(Bool.self, forKey: .paid)
+            subscription = try container.decodeIfPresent(Subscription.self, forKey: .subscription) ?? .none
+        }
+    }
+
+    /// `GET /v1/gallery` body. Free sections are in `groups`; bundled Pro is optional `pro`.
+    struct Gallery: Decodable, Equatable {
+        var groups: [GalleryItem]
+        var pro: GalleryItem?
+
+        /// Pro block first when present, then free groups.
+        var sections: [GalleryItem] {
+            guard let pro, !pro.metrics.isEmpty else { return groups }
+            return [pro] + groups
+        }
     }
 
     struct AppleSignIn: Encodable, Equatable {
@@ -104,12 +189,19 @@ enum BuilderAPI {
         var duplicate: Bool
         var productId: String
         var transactionId: String
+        /// Present when the product is a Pro subscription.
+        var subscription: Subscription?
     }
 
     struct GenerateRequest: Encodable, Equatable {
         var prompt: String
         var locale: String? = nil
         var sourceUrl: String? = nil
+        /// Existing metric to update. Pins `request.url` and applies `prompt` to the same source.
+        /// When set, `sourceUrl` must match that URL or be omitted.
+        var sourceMetric: MetricInput? = nil
+        /// Client runtime capabilities (schemaVersion 2 + transforms/formats).
+        var capabilities: RuntimeCapabilities? = RuntimeCapabilities.current
     }
 
     struct AnswerRequest: Encodable, Equatable {
@@ -159,10 +251,53 @@ enum BuilderAPI {
         var status: JobStatus
     }
 
+    /// Source preview for a grounded clarify option. Match `option` to `Question.options`.
+    struct QuestionOptionPreview: Codable, Equatable {
+        /// Exact value from `Question.options` this preview belongs to.
+        var option: String
+        /// Public HTTPS URL for that option (open before answering).
+        var url: String
+        /// Short untrusted excerpt from search; render as plain text only.
+        var snippet: String?
+    }
+
     struct Question: Codable, Equatable {
         var text: String
-        var options: [String]?
+        /// Choices to render as buttons. Empty means free text only.
+        var options: [String]
+        /// When true, the user may type an answer that is not in `options`.
         var allowsFreeText: Bool
+        /// When present, one entry per option that maps to a concrete source URL.
+        /// Choices like "Other / keep looking" are omitted.
+        var optionPreviews: [QuestionOptionPreview]?
+
+        init(
+            text: String,
+            options: [String] = [],
+            allowsFreeText: Bool,
+            optionPreviews: [QuestionOptionPreview]? = nil
+        ) {
+            self.text = text
+            self.options = options
+            self.allowsFreeText = allowsFreeText
+            self.optionPreviews = optionPreviews
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            text = try container.decode(String.self, forKey: .text)
+            // Older payloads omitted `options`; treat that as free text only.
+            options = try container.decodeIfPresent([String].self, forKey: .options) ?? []
+            allowsFreeText = try container.decode(Bool.self, forKey: .allowsFreeText)
+            optionPreviews = try container.decodeIfPresent(
+                [QuestionOptionPreview].self,
+                forKey: .optionPreviews
+            )
+        }
+
+        func preview(for option: String) -> QuestionOptionPreview? {
+            optionPreviews?.first { $0.option == option }
+        }
     }
 
     struct DialogTurn: Codable, Equatable {
@@ -232,7 +367,7 @@ enum BuilderAPI {
 
     struct GeneratedMetric: Codable, Equatable {
         enum Kind: String, Codable, Equatable {
-            case json, web, checkStatus
+            case json, web, checkStatus, csv, rss, atom, xml
         }
 
         enum ResultKind: String, Codable, Equatable {
@@ -248,6 +383,8 @@ enum BuilderAPI {
         var request: GeneratedRequest
         var formatter: Formatter
         var rules: Rules
+        var schemaVersion: Int? = nil
+        var pipeline: TransformPipeline? = nil
         var author: String?
         var description: String?
         var website: String?
@@ -255,12 +392,13 @@ enum BuilderAPI {
 
     struct GeneratedRequest: Codable, Equatable {
         enum Method: String, Codable, Equatable {
-            case GET, HEAD
+            case GET, HEAD, POST
         }
 
         var url: String
         var method: Method
         var headers: [String: String]
+        var requestBody: String? = nil
     }
 
     struct Formatter: Codable, Equatable {
@@ -288,7 +426,7 @@ enum BuilderAPI {
         var metric: MetricInput
     }
 
-    struct MetricInput: Encodable, Equatable {
+    struct MetricInput: Codable, Equatable {
         var id: String? = nil
         var title: String
         var measure: String
@@ -298,20 +436,23 @@ enum BuilderAPI {
         var request: MetricRequestInput? = nil
         var formatter: Formatter? = nil
         var rules: RulesInput? = nil
+        var schemaVersion: Int? = nil
+        var pipeline: TransformPipeline? = nil
         var author: String? = nil
         var description: String? = nil
         var website: String? = nil
     }
 
-    struct MetricRequestInput: Encodable, Equatable {
+    struct MetricRequestInput: Codable, Equatable {
         var url: String
         var method: String
-        var headers: [String: String]
+        /// Optional on `sourceMetric` / validate. Secrets are stripped server-side; omit when unused.
+        var headers: [String: String]? = nil
         var timeout: Double? = nil
         var requestBody: String? = nil
     }
 
-    struct RulesInput: Encodable, Equatable {
+    struct RulesInput: Codable, Equatable {
         var type: Rules.Kind? = nil
         var parseRules: String? = nil
         var value: String? = nil

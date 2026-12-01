@@ -48,7 +48,7 @@ AnyMetrics turns that into a glanceable Home Screen widget.
 
 ```
 1. Request   →  URL, method, headers, body
-2. Extract   →  JSON path, HTML selector, or HTTP status
+2. Extract   →  DocumentPath (JSON/CSV/XML/feeds), CSS selector (HTML), or HTTP status
 3. Widget    →  Pin it to your Home or Lock Screen. It refreshes on schedule.
 ```
 
@@ -71,7 +71,7 @@ That’s it. Three steps from endpoint to widget.
 | | |
 |---|---|
 | **Custom HTTP** | `GET`, `POST`, `PUT`, `DELETE`, `HEAD` with custom headers and body |
-| **JSON parsing** | Dot-paths with filters, aggregates, and selectors |
+| **DocumentPath** | One dot-path language for JSON, CSV, XML, RSS, and Atom (filters, aggregates, selectors) |
 | **HTML parsing** | CSS selectors (`Document.querySelector` style) — returns the element's text |
 | **Status checks** | Endpoint health at a glance: `2xx` = OK, or OK when the response equals / contains a value |
 | **Refresh schedule** | Every 15 min, 30 min, 1, 3, 6 or 12 hours — or let iOS decide |
@@ -97,7 +97,9 @@ AI generation is the one feature that uses an AnyMetrics server. It receives you
 
 ## Parsing rules
 
-### JSON
+Structured responses (JSON, CSV, XML, RSS, Atom) use one **DocumentPath** language: a dot-separated path with optional filters, selectors, and aggregates. HTML stays on **CSS selectors**. CSV / XML / feeds are projected into JSON first, then the same DocumentPath runs.
+
+### DocumentPath (JSON)
 
 Navigate with a **dot-separated path**.
 
@@ -115,6 +117,22 @@ Navigate with a **dot-separated path**.
 |---|---|---|
 | `data.items.1` | `google` | Array index |
 | `data.items.0` | `apple` | First element |
+
+#### Quoted keys
+
+Keys with spaces, dots, `*`, `[`, `]`, or leading digits must be quoted. Escape a literal `"` inside a key as `""`.
+
+```json
+{
+  "Price (USD)": 12.5,
+  "foo.bar": "nested"
+}
+```
+
+| Rule | Result |
+|---|---|
+| `"Price (USD)"` | `12.5` |
+| `"foo.bar"` | `nested` |
 
 #### Aggregates
 
@@ -176,12 +194,70 @@ servers.*[cpu>50].*last.name        →  s3
 servers.*[status=online].*max.cpu   →  72
 ```
 
+### CSV
+
+CSV becomes `{ "rows": [ { <header>: <cell>, ... }, ... ] }`. Empty headers become `columnN`; duplicate headers get `_2`, `_3`, … suffixes.
+
+```csv
+name,Price (USD)
+a,10
+b,30
+```
+
+Projects to:
+
+```json
+{
+  "rows": [
+    { "name": "a", "Price (USD)": "10" },
+    { "name": "b", "Price (USD)": "30" }
+  ]
+}
+```
+
+| Rule | Result |
+|---|---|
+| `rows.0.name` | `a` |
+| `rows.1."Price (USD)"` | `30` |
+| `rows.*count` | `2` |
+| `rows.*+."Price (USD)"` | `40` |
+
+### RSS / Atom
+
+Feeds become `{ "items": [ ... ] }` with normalized fields: `title`, `link`, `publishedAt`, `id`, `summary`.
+
+| Rule | Result |
+|---|---|
+| `items.0.title` | first item title |
+| `items.*count` | number of items |
+| `items.*first.link` | first item link |
+
+### XML
+
+Generic XML becomes `{ "root": <tree> }`. Attributes live under `@attributes`; character data under `#text`. Repeated sibling tags become arrays.
+
+```xml
+<catalog>
+  <book id="b1">Hello</book>
+  <book id="b2">World</book>
+</catalog>
+```
+
+| Rule | Result |
+|---|---|
+| `root.catalog.book.0.@attributes.id` | `b1` |
+| `root.catalog.book.1.#text` | `World` |
+
+Prefer the dedicated RSS / Atom metric types when the body is a feed.
+
 ### HTML
 
-Same idea as `Document.querySelector(selector)`.
+Same idea as `Document.querySelector(selector)`. Returns the matched element's text.
 
 ```text
 div a.link
+#price
+span.value
 ```
 
 ---
@@ -241,7 +317,7 @@ Widgets, metrics and the Gallery work as is. A few things are tied to the AnyMet
 | Sign in with Apple | Capability in `AnyMetrics.entitlements` | Needs a team that has it enabled |
 | Sign in with Google | `TUIST_GOOGLE_CLIENT_ID` | Empty by default; the button reports "not set up" |
 | Sign in with GitHub | `TUIST_GITHUB_CLIENT_ID` | Empty by default. Use your OAuth app with the `anymetrics://callback` redirect |
-| Credits (StoreKit) | [`CreditProducts.swift`](AnyMetrics/Service/Store/CreditProducts.swift) | Products `app.anymetrics.credits.{5,15,40}` must exist in your App Store Connect and on your server |
+| Credits (StoreKit) | [`CreditProducts.swift`](AnyMetrics/Service/Store/CreditProducts.swift) | Products `app.anymetrics.credits.{5,15,40}` and Pro-discounted `*.member` variants must exist in App Store Connect and on your server |
 
 ---
 
