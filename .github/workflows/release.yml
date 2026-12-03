@@ -116,111 +116,6 @@ jobs:
           echo "Widget profile: $widget_name"
           echo "Intent profile: $intent_name"
 
-      - name: Resolve next build number
-        id: build-number
-        env:
-          API_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
-          API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
-          API_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
-        run: |
-          set -euo pipefail
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="4.0.0"
-          fi
-          echo "marketing-version=$VERSION" >> "$GITHUB_OUTPUT"
-
-          KEY_PATH="$RUNNER_TEMP/AuthKey_$API_KEY_ID.p8"
-          printf '%s' "$API_PRIVATE_KEY" > "$KEY_PATH"
-
-          python3 -m pip install --quiet PyJWT cryptography >/dev/null
-          NEXT_BUILD=$(API_KEY_ID="$API_KEY_ID" API_ISSUER_ID="$API_ISSUER_ID" KEY_PATH="$KEY_PATH" \
-            BUNDLE_ID="$BUNDLE_ID" VERSION="$VERSION" python3 <<'PY'
-          import json, os, time, urllib.parse, urllib.request
-          import jwt
-
-          key = open(os.environ["KEY_PATH"], "rb").read()
-          token = jwt.encode(
-              {
-                  "iss": os.environ["API_ISSUER_ID"],
-                  "iat": int(time.time()),
-                  "exp": int(time.time()) + 1200,
-                  "aud": "appstoreconnect-v1",
-              },
-              key,
-              algorithm="ES256",
-              headers={"kid": os.environ["API_KEY_ID"]},
-          )
-          headers = {"Authorization": f"Bearer {token}"}
-
-          def get(url: str):
-              req = urllib.request.Request(url, headers=headers)
-              with urllib.request.urlopen(req) as resp:
-                  return json.load(resp)
-
-          bundle_id = os.environ["BUNDLE_ID"]
-          version = os.environ["VERSION"]
-          apps = get(
-              "https://api.appstoreconnect.apple.com/v1/apps?"
-              + urllib.parse.urlencode({"filter[bundleId]": bundle_id})
-          )
-          if not apps.get("data"):
-              raise SystemExit(f"App not found for bundle id {bundle_id}")
-          app_id = apps["data"][0]["id"]
-
-          # Prefer builds for this marketing version; fall back to any app build.
-          # attributes.version is CFBundleVersion (build string).
-          params = {
-              "filter[app]": app_id,
-              "filter[preReleaseVersion.version]": version,
-              "sort": "-version",
-              "limit": "50",
-              "fields[builds]": "version",
-          }
-          builds = get(
-              "https://api.appstoreconnect.apple.com/v1/builds?"
-              + urllib.parse.urlencode(params)
-          )
-          versions = []
-          for item in builds.get("data") or []:
-              raw = (item.get("attributes") or {}).get("version")
-              if raw is None:
-                  continue
-              try:
-                  versions.append(int(str(raw)))
-              except ValueError:
-                  pass
-
-          if not versions:
-              params.pop("filter[preReleaseVersion.version]", None)
-              builds = get(
-                  "https://api.appstoreconnect.apple.com/v1/builds?"
-                  + urllib.parse.urlencode(params)
-              )
-              for item in builds.get("data") or []:
-                  raw = (item.get("attributes") or {}).get("version")
-                  if raw is None:
-                      continue
-                  try:
-                      versions.append(int(str(raw)))
-                  except ValueError:
-                      pass
-
-          latest = max(versions) if versions else 0
-          print(latest + 1, end="")
-          PY
-          )
-          NEXT_BUILD="$(printf '%s' "$NEXT_BUILD" | tr -d '[:space:]')"
-          if ! [[ "$NEXT_BUILD" =~ ^[0-9]+$ ]]; then
-            echo "::error::Failed to resolve next build number (got: '$NEXT_BUILD')"
-            exit 1
-          fi
-
-          echo "Resolved marketing version: $VERSION"
-          echo "Next CFBundleVersion: $NEXT_BUILD"
-          echo "build-number=$NEXT_BUILD" >> "$GITHUB_OUTPUT"
-
       - name: Generate project
         env:
           BUILDER_API_URL: ${{ secrets.BUILDER_API_URL }}
@@ -238,10 +133,10 @@ jobs:
           export TUIST_BUILDER_API_URL="$BUILDER_API_URL"
           [ -n "$GOOGLE_CLIENT_ID" ] && export TUIST_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID"
           [ -n "$GITHUB_CLIENT_ID" ] && export TUIST_GITHUB_CLIENT_ID="$GITHUB_CLIENT_ID"
-          export TUIST_MARKETING_VERSION="${{ steps.build-number.outputs.marketing-version }}"
-          export TUIST_BUILD_NUMBER="${{ steps.build-number.outputs.build-number }}"
+          [ "$GITHUB_REF_TYPE" = "tag" ] && export TUIST_MARKETING_VERSION="${GITHUB_REF_NAME#v}"
+          export TUIST_BUILD_NUMBER="${GITHUB_RUN_NUMBER}"
           export TUIST_APP_STORE_SIGNING=1
-          echo "Tuist MARKETING_VERSION=$TUIST_MARKETING_VERSION BUILD_NUMBER=$TUIST_BUILD_NUMBER"
+          echo "Tuist MARKETING_VERSION=${TUIST_MARKETING_VERSION:-default} BUILD_NUMBER=$TUIST_BUILD_NUMBER"
           tuist install
           tuist generate --no-open
 
