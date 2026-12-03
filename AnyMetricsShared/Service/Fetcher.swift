@@ -47,15 +47,21 @@ public enum Fetcher {
 
     public static func fetch(for metric: Metric, completion: @escaping (FetcherResult) -> Void) {
         guard let requestData = metric.request else { return completion(.none) }
+        let resolvedURL = DynamicURL.resolve(requestData.url)
 
         fetch(
-            for: requestData.url,
+            for: resolvedURL,
             method: requestData.method,
             headers: requestData.headers,
             timeout: metric.request?.timeout ?? DEFAULT_TIMEOUT,
             requestBody: requestData.requestBody) { data, error in
                 if let error = error {
-                    // Transport failures are not a real "Bad" status — keep previous value/status.
+                    // checkStatus treats HTTP errors as Bad so history can record the flip.
+                    // Network/timeouts stay transport failures and keep the previous status.
+                    if metric.type == .checkStatus, case FetcherError.httpError = error {
+                        completion(.result(.status(false)))
+                        return
+                    }
                     completion(.error(error))
                     return
                 }
@@ -73,8 +79,9 @@ public enum Fetcher {
                     let parser = MetricResponseParser(
                         type: metric.type,
                         formatter: metric.formatter ?? .default,
-                        rules: metric.rules ?? .default)
-                    let result = try parser.parse(data)
+                        rules: metric.rules ?? .default,
+                        pipeline: metric.pipeline)
+                    let result = try parser.parse(data, url: resolvedURL)
                     completion(.result(result))
                 } catch {
                     completion(.error(FetcherError.parseFailed))
@@ -122,7 +129,7 @@ public enum Fetcher {
                         type: responseType,
                         formatter: formatter,
                         rules: rules)
-                    let result = try parser.parse(data)
+                    let result = try parser.parse(data, url: url)
                     promise(.success(.result(result)))
                 } catch {
                     promise(.success(.error(FetcherError.parseFailed)))

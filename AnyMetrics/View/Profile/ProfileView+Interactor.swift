@@ -14,6 +14,10 @@ extension ProfileView {
         var initialState: VState = .init()
 
         private var generation = 0
+        private var sessionTokens = Set<AnyCancellable>()
+        private var observingSession = false
+        private var currentState: CurrentState<S>?
+        private var currentUpdater: StateUpdater<S>?
 
         @MainActor
         func execute(
@@ -21,9 +25,14 @@ extension ProfileView {
             _ action: VAction,
             _ updater: @escaping StateUpdater<S>
         ) {
+            currentState = state
+            currentUpdater = updater
             switch action {
+            case .appear:
+                startObservingSessionIfNeeded()
+                Task { await self.reload(updater: updater) }
             case .load:
-                Task { await self.load(updater: updater) }
+                Task { await self.reload(updater: updater) }
             case .logOut:
                 Task { await self.logOut(updater: updater) }
             case .deleteAccount:
@@ -34,18 +43,81 @@ extension ProfileView {
         }
 
         @MainActor
-        private func load(updater: @escaping StateUpdater<S>) async {
+        private func startObservingSessionIfNeeded() {
+            guard !observingSession else { return }
+            observingSession = true
+
+            Publishers.CombineLatest(
+                AuthSession.shared.$isSignedIn,
+                AuthSession.shared.$account
+            )
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _, account in
+                Task { @MainActor in
+                    await self?.handleSessionChange(account: account)
+                }
+            }
+            .store(in: &sessionTokens)
+        }
+
+        @MainActor
+        private func handleSessionChange(account: BuilderAPI.Account?) async {
+            guard let state = currentState, let updater = currentUpdater else { return }
+            guard let phase = await state()?.phase else { return }
+
+            if case .account(let current) = phase,
+               let account,
+               account.user.id == current.user.id,
+               account != current {
+                await updater { $0.phase = .account(account) }
+                return
+            }
+
+            guard !sessionMatchesPhase(phase) else { return }
+            await reload(updater: updater)
+        }
+
+        @MainActor
+        private func sessionMatchesPhase(_ phase: Phase) -> Bool {
+            let hasSession = AuthSession.shared.hasSession || AuthSession.shared.isSignedIn
+            switch phase {
+            case .loading:
+                return true
+            case .account:
+                return hasSession
+            case .signIn:
+                return !hasSession
+            case .failed(let signedIn):
+                return signedIn == hasSession
+            }
+        }
+
+        @MainActor
+        private func reload(updater: @escaping StateUpdater<S>) async {
             let token = nextGeneration()
+            let previous = await currentState?()?.phase
+            let cachedAccount = AuthSession.shared.account
             await updater {
-                $0.isLoading = true
-                $0.loadFailed = false
+                if let cachedAccount {
+                    $0.phase = .account(cachedAccount)
+                } else if case .account = $0.phase {
+                    $0.phase = .loading
+                } else if case .signIn = $0.phase {
+                    // Keep sign-in buttons visible while re-checking session.
+                } else {
+                    $0.phase = .loading
+                }
+            }
+            if cachedAccount != nil, previous?.isSignedIn != true {
+                notifications.send(.signedIn)
             }
             if !AuthSession.shared.isReady {
                 await AuthSession.shared.restore()
             }
             guard isCurrent(token) else { return }
 
-            if AuthSession.shared.isSignedIn {
+            if AuthSession.shared.hasSession || AuthSession.shared.isSignedIn {
                 await loadAccount(token: token, updater: updater)
             } else {
                 await loadProviders(token: token, updater: updater)
@@ -60,24 +132,19 @@ extension ProfileView {
                 }
                 guard isCurrent(token) else { return }
                 AuthSession.shared.remember(account)
-                await updater {
-                    $0.account = account
-                    $0.isSignedIn = true
-                    $0.providers = []
-                    $0.isLoading = false
-                    $0.loadFailed = false
-                }
+                await applyAccount(account, updater: updater)
             } catch let error as BuilderAPI.ClientError where error.isUnauthorized {
                 guard isCurrent(token) else { return }
                 await loadProviders(token: token, updater: updater)
             } catch {
                 guard isCurrent(token) else { return }
-                let cached = AuthSession.shared.account
-                await updater {
-                    $0.account = cached
-                    $0.isSignedIn = true
-                    $0.isLoading = false
-                    $0.loadFailed = cached == nil
+                if let cached = AuthSession.shared.account {
+                    await applyAccount(cached, updater: updater)
+                } else {
+                    await updater {
+                        $0.phase = .failed(signedIn: true)
+                        $0.isSubmitting = false
+                    }
                 }
                 notifications.send(.error(message(for: error)))
             }
@@ -88,23 +155,40 @@ extension ProfileView {
             do {
                 let providers = try await fetchProviders()
                 guard isCurrent(token) else { return }
+                if AuthSession.shared.hasSession || AuthSession.shared.isSignedIn {
+                    await loadAccount(token: token, updater: updater)
+                    return
+                }
                 await updater {
-                    $0.account = nil
-                    $0.isSignedIn = false
-                    $0.providers = providers
-                    $0.isLoading = false
-                    $0.loadFailed = false
+                    $0.phase = .signIn(providers: providers, signingIn: nil)
+                    $0.isSubmitting = false
                 }
             } catch {
                 guard isCurrent(token) else { return }
+                if AuthSession.shared.hasSession || AuthSession.shared.isSignedIn {
+                    await loadAccount(token: token, updater: updater)
+                    return
+                }
                 await updater {
-                    $0.account = nil
-                    $0.isSignedIn = false
-                    $0.providers = []
-                    $0.isLoading = false
-                    $0.loadFailed = true
+                    $0.phase = .failed(signedIn: false)
+                    $0.isSubmitting = false
                 }
                 notifications.send(.error(message(for: error)))
+            }
+        }
+
+        @MainActor
+        private func applyAccount(
+            _ account: BuilderAPI.Account,
+            updater: @escaping StateUpdater<S>
+        ) async {
+            let wasSignedIn = await currentState?()?.phase.isSignedIn == true
+            await updater {
+                $0.phase = .account(account)
+                $0.isSubmitting = false
+            }
+            if !wasSignedIn {
+                notifications.send(.signedIn)
             }
         }
 
@@ -136,7 +220,7 @@ extension ProfileView {
                 await showSignedOut(token: token, updater: updater)
             } catch {
                 guard isCurrent(token) else { return }
-                if AuthSession.shared.isSignedIn {
+                if AuthSession.shared.hasSession || AuthSession.shared.isSignedIn {
                     await updater { $0.isSubmitting = false }
                 } else {
                     await showSignedOut(token: token, updater: updater)
@@ -151,21 +235,22 @@ extension ProfileView {
             updater: @escaping StateUpdater<S>
         ) async {
             let token = nextGeneration()
-            await updater { $0.signingIn = provider }
+            await updater {
+                if case .signIn(let providers, _) = $0.phase {
+                    $0.phase = .signIn(providers: providers, signingIn: provider)
+                }
+            }
             do {
                 let account = try await ProviderSignIn.signIn(provider)
                 guard isCurrent(token) else { return }
-                await updater {
-                    $0.account = account
-                    $0.isSignedIn = true
-                    $0.providers = []
-                    $0.signingIn = nil
-                    $0.isLoading = false
-                    $0.loadFailed = false
-                }
+                await applyAccount(account, updater: updater)
             } catch {
                 guard isCurrent(token) else { return }
-                await updater { $0.signingIn = nil }
+                await updater {
+                    if case .signIn(let providers, _) = $0.phase {
+                        $0.phase = .signIn(providers: providers, signingIn: nil)
+                    }
+                }
                 if !isCancellation(error) {
                     notifications.send(.error(message(for: error)))
                 }
@@ -175,10 +260,8 @@ extension ProfileView {
         @MainActor
         private func showSignedOut(token: Int, updater: @escaping StateUpdater<S>) async {
             await updater {
-                $0.account = nil
-                $0.isSignedIn = false
+                $0.phase = .loading
                 $0.isSubmitting = false
-                $0.isLoading = true
             }
             await loadProviders(token: token, updater: updater)
         }

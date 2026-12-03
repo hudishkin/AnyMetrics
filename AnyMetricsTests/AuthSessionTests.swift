@@ -45,6 +45,7 @@ final class AuthSessionTests: XCTestCase {
         XCTAssertTrue(session.isSignedIn)
         XCTAssertEqual(session.account?.balance, 2)
         XCTAssertEqual(session.account?.paid, true)
+        XCTAssertEqual(session.account?.subscription, BuilderAPI.Subscription.none)
         XCTAssertNil(session.account?.user.email)
         XCTAssertEqual(session.userID, apiUserID)
         XCTAssertEqual(transport.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer stored")

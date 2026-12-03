@@ -40,7 +40,22 @@ extension ImportMetricView {
             case .importMetric:
                 Task { @MainActor in
                     guard let currentState = await state() else { return }
-                    self.performImport(state: currentState)
+                    self.performImport(state: currentState, updater: updater)
+                }
+
+            case .loadFile(let result):
+                if let text = Self.fileText(from: result) {
+                    Task { @MainActor in
+                        await updater { $0.jsonText = text }
+                        self.validate(text: text, updater: updater)
+                    }
+                } else {
+                    present(error: AnyMetricsStrings.Import.Error.cannotReadFile, updater: updater)
+                }
+
+            case .clearError:
+                Task { @MainActor in
+                    await updater { $0.errorMessage = nil }
                 }
             }
         }
@@ -128,9 +143,9 @@ extension ImportMetricView {
             return [iso8601, formatted, deferred]
         }
 
-        private func performImport(state: VState) {
+        private func performImport(state: VState, updater: @escaping StateUpdater<S>) {
             guard let metric = state.validation.metric else {
-                notifications.send(.showError(AnyMetricsStrings.Import.Error.noValidMetric))
+                present(error: AnyMetricsStrings.Import.Error.noValidMetric, updater: updater)
                 return
             }
 
@@ -142,10 +157,28 @@ extension ImportMetricView {
             do {
                 try importedMetric.persistWidgetBackgroundImages()
             } catch {
-                notifications.send(.showError(AnyMetricsStrings.Metric.Export.imageUnavailable))
+                present(error: AnyMetricsStrings.Metric.Export.imageUnavailable, updater: updater)
                 return
             }
             notifications.send(.imported(importedMetric))
+        }
+
+        private func present(error message: String, updater: @escaping StateUpdater<S>) {
+            Task { @MainActor in
+                await updater { $0.errorMessage = message }
+            }
+        }
+
+        private static func fileText(from result: Result<[URL], Error>) -> String? {
+            guard case .success(let urls) = result, let url = urls.first else { return nil }
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessing {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return String(data: data, encoding: .utf8)
         }
 
         private func mapDecodingError(_ error: Error) -> String {

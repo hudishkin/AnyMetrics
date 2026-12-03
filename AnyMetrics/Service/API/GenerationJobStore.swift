@@ -6,6 +6,8 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
     var prompt: String
     var locale: String
     var sourceURL: String?
+    /// Existing metric to update. Sent as `GenerateRequest.sourceMetric`.
+    var sourceMetric: BuilderAPI.MetricInput?
     var jobId: UUID?
     var status: BuilderAPI.JobStatus?
     /// Local time the attempt was created. Sorting uses this, not the server clock.
@@ -41,6 +43,7 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         prompt: String,
         locale: String,
         sourceURL: String?,
+        sourceMetric: BuilderAPI.MetricInput? = nil,
         jobId: UUID?,
         status: BuilderAPI.JobStatus?,
         startedAt: Date,
@@ -53,6 +56,7 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         self.prompt = prompt
         self.locale = locale
         self.sourceURL = sourceURL
+        self.sourceMetric = sourceMetric
         self.jobId = jobId
         self.status = status
         self.startedAt = startedAt
@@ -67,6 +71,7 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         case prompt
         case locale
         case sourceURL
+        case sourceMetric
         case jobId
         case status
         case startedAt
@@ -82,6 +87,7 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         prompt = try container.decode(String.self, forKey: .prompt)
         locale = try container.decode(String.self, forKey: .locale)
         sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
+        sourceMetric = try container.decodeIfPresent(BuilderAPI.MetricInput.self, forKey: .sourceMetric)
         jobId = try container.decodeIfPresent(UUID.self, forKey: .jobId)
         status = try container.decodeIfPresent(BuilderAPI.JobStatus.self, forKey: .status)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
@@ -97,6 +103,7 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
         try container.encode(prompt, forKey: .prompt)
         try container.encode(locale, forKey: .locale)
         try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
+        try container.encodeIfPresent(sourceMetric, forKey: .sourceMetric)
         try container.encodeIfPresent(jobId, forKey: .jobId)
         try container.encodeIfPresent(status, forKey: .status)
         try container.encode(startedAt, forKey: .startedAt)

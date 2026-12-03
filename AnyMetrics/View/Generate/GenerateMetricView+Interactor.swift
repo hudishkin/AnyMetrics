@@ -14,7 +14,12 @@ extension GenerateMetricView {
         /// Drops a keystroke that lands after Send or Try again.
         private var draftEpoch = 0
 
-        init(jobID: UUID? = nil, prompt: String? = nil, answers: [String] = []) {
+        init(
+            jobID: UUID? = nil,
+            prompt: String? = nil,
+            answers: [String] = [],
+            sourceMetric: BuilderAPI.MetricInput? = nil
+        ) {
             let lines = prompt.map { [$0] + answers } ?? []
             initialState = VState(
                 jobID: jobID,
@@ -30,7 +35,8 @@ extension GenerateMetricView {
                     ExamplePrompt(id: "moon", emoji: "🌙", title: AnyMetricsStrings.Generate.Example.moon),
                     ExamplePrompt(id: "weather", emoji: "🌤️", title: AnyMetricsStrings.Generate.Example.weather),
                     ExamplePrompt(id: "gold", emoji: "🥇", title: AnyMetricsStrings.Generate.Example.gold)
-                ]
+                ],
+                sourceMetric: sourceMetric
             )
         }
 
@@ -76,6 +82,10 @@ extension GenerateMetricView {
                         guard epoch == self.draftEpoch else { return }
                         $0.draft = example.title
                     }
+                }
+            case .setSourceMetric(let metric):
+                Task { @MainActor in
+                    await updater { $0.sourceMetric = metric }
                 }
             case .send(let raw):
                 draftEpoch += 1
@@ -124,6 +134,7 @@ extension GenerateMetricView {
                         let record = try await GenerationJobService.shared.start(
                             prompt: text,
                             locale: locale,
+                            sourceMetric: current.sourceMetric,
                             simulation: simulation,
                             idempotencyKey: current.idempotencyKey
                         )
@@ -161,6 +172,7 @@ extension GenerateMetricView {
                         $0.userLines = []
                         $0.isAnswering = false
                         $0.generationError = nil
+                        $0.sourceMetric = nil
                         $0.idempotencyKey = UUID().uuidString.lowercased()
                     }
                 }

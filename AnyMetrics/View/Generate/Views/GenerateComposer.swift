@@ -6,13 +6,18 @@ struct GenerateComposer: View {
     var placeholder: String
     var fieldIdentifier: String
     var isWaiting: Bool = false
+    /// Blocks typing and hides Send. Used when the question only accepts a choice button.
+    var isLocked: Bool = false
     var onSend: () -> Void
 
     private let sendInset: CGFloat = 6
 
     private var canSend: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isLocked && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    private var blocksInput: Bool { isWaiting || isLocked }
+    private var hidesSend: Bool { isWaiting || isLocked }
 
     var body: some View {
         let shape = RoundedRectangle(
@@ -25,11 +30,11 @@ struct GenerateComposer: View {
                 .font(GenerateMetricView.Constants.inputFont)
                 .foregroundColor(GenerateMetricView.Constants.textColor)
                 .focused(isFocused)
-                .disabled(isWaiting)
+                .disabled(blocksInput)
                 .lineLimit(1...GenerateMetricView.Constants.composerMaxLines)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 16)
-                .padding(.trailing, isWaiting ? 16 : 8)
+                .padding(.trailing, hidesSend ? 16 : 8)
                 .padding(.vertical, 11)
                 .frame(
                     minHeight: GenerateMetricView.Constants.sendButtonSize + sendInset * 2,
@@ -66,12 +71,12 @@ struct GenerateComposer: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
-            .opacity(isWaiting ? 0 : 1)
-            .allowsHitTesting(!isWaiting)
-            .accessibilityHidden(isWaiting)
-            .frame(width: isWaiting ? 0 : nil, alignment: .center)
+            .opacity(hidesSend ? 0 : 1)
+            .allowsHitTesting(!hidesSend)
+            .accessibilityHidden(hidesSend)
+            .frame(width: hidesSend ? 0 : nil, alignment: .center)
             .clipped()
-            .padding(.trailing, isWaiting ? 0 : sendInset)
+            .padding(.trailing, hidesSend ? 0 : sendInset)
             .padding(.vertical, sendInset)
             .accessibilityIdentifier("generate.send")
             .accessibilityLabel(AnyMetricsStrings.Generate.send)
@@ -143,6 +148,32 @@ struct GenerateExamples: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 1)
         }
+        .frame(height: 42)
+    }
+}
+
+/// Pinned metric being updated via AI. Replaces example prompts.
+struct GenerateSourceMetricChip: View {
+    var title: String
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 6) {
+                Image(systemName: "link")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(title)
+                    .lineLimit(1)
+            }
+            .font(GenerateMetricView.Constants.chipFont)
+            .foregroundColor(GenerateMetricView.Constants.textColor)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(GenerateMetricView.Constants.chipFill))
+            .accessibilityIdentifier("generate.sourceMetric")
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
         .frame(height: 42)
     }
 }

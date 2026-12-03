@@ -8,13 +8,14 @@ extension ParseRules: Codable {}
 
 public extension Metric {
     enum CodingKeys: String, CodingKey {
-        case id, title, measure, request, type, resultKind, result, resultImagePath, resultWithError, refreshFailed, rules, created, updated, style, formatter, author, description, website, interval, widgetDesign, widgetAppearance
+        case id, title, measure, request, type, resultKind, valueKind, result, resultImagePath, resultWithError, refreshFailed, rules, schemaVersion, pipeline, created, updated, style, formatter, author, description, website, interval, widgetDesign, widgetAppearance, pro, lock, access
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? container.decodeIfPresent(UUID.self, forKey: CodingKeys.id)) ?? UUID()
         resultKind = (try? container.decodeIfPresent(MetricResultKind.self, forKey: .resultKind)) ?? .content
+        valueKind = (try? container.decodeIfPresent(MetricValueKind.self, forKey: .valueKind)) ?? .auto
         result = (try? container.decodeIfPresent(String.self, forKey: CodingKeys.result)) ?? ""
         resultImagePath = try? container.decodeIfPresent(String.self, forKey: .resultImagePath)
         resultWithError = (try? container.decodeIfPresent(Bool.self, forKey: CodingKeys.resultWithError)) ?? false
@@ -24,6 +25,8 @@ public extension Metric {
         request = try container.decodeIfPresent(RequestData.self, forKey: CodingKeys.request)
         type = try container.decode(TypeMetric.self, forKey: CodingKeys.type)
         rules = try? container.decodeIfPresent(ParseRules.self, forKey: CodingKeys.rules)
+        schemaVersion = (try? container.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? 1
+        pipeline = try? container.decodeIfPresent(TransformPipeline.self, forKey: .pipeline)
         created = (try? container.decodeIfPresent(Date.self, forKey: CodingKeys.created)) ?? Date()
         updated = try? container.decodeIfPresent(Date.self, forKey: CodingKeys.updated)
         formatter = (try container.decodeIfPresent(MetricValueFormatter?.self, forKey: CodingKeys.formatter)) ?? .default
@@ -37,6 +40,9 @@ public extension Metric {
             widgetDesign = WidgetDesign.migrated(fromLegacyRawValue: legacyDesign)
         }
         widgetAppearance = try? container.decodeIfPresent(WidgetAppearance.self, forKey: .widgetAppearance)
+        let access = try? container.decodeIfPresent(String.self, forKey: .access)
+        pro = (try? container.decodeIfPresent(Bool.self, forKey: .pro)) == true || access == "pro"
+        lock = (try? container.decodeIfPresent(Bool.self, forKey: .lock)) == true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -44,6 +50,9 @@ public extension Metric {
         try container.encode(id, forKey: .id)
         try container.encode(title, forKey: .title)
         try container.encode(resultKind, forKey: .resultKind)
+        if valueKind != .auto {
+            try container.encode(valueKind, forKey: .valueKind)
+        }
         try container.encode(result, forKey: .result)
         try container.encodeIfPresent(resultImagePath, forKey: .resultImagePath)
         try container.encode(resultWithError, forKey: .resultWithError)
@@ -52,6 +61,10 @@ public extension Metric {
         try container.encodeIfPresent(request, forKey: .request)
         try container.encode(type, forKey: .type)
         try? container.encodeIfPresent(rules, forKey: .rules)
+        if schemaVersion > 1 {
+            try container.encode(schemaVersion, forKey: .schemaVersion)
+        }
+        try container.encodeIfPresent(pipeline, forKey: .pipeline)
         try container.encode(created, forKey: .created)
         try? container.encodeIfPresent(updated, forKey: .updated)
         try? container.encodeIfPresent(formatter, forKey: .formatter)
@@ -61,6 +74,7 @@ public extension Metric {
         try? container.encodeIfPresent(interval, forKey: .interval)
         try container.encodeIfPresent(widgetDesign, forKey: .widgetDesign)
         try container.encodeIfPresent(widgetAppearance, forKey: .widgetAppearance)
+        // Gallery-only flags. Dashboard and Personal storage omit them.
     }
 }
 
@@ -71,7 +85,7 @@ public extension RequestData {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        headers = try container.decode([String: String].self, forKey: .headers)
+        headers = (try? container.decodeIfPresent([String: String].self, forKey: .headers)) ?? [:]
         method = try container.decode(String.self, forKey: .method)
         url = try container.decode(URL.self, forKey: .url)
         timeout = try? container.decodeIfPresent(Double.self, forKey: .timeout)

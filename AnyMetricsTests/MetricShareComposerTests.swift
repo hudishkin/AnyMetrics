@@ -106,6 +106,99 @@ final class MetricShareComposerTests: XCTestCase {
         XCTAssertTrue(payload.activityItems.contains { $0 is MetricShareImageItem })
     }
 
+    func testExportOmitsHeadersWhenDisabled() throws {
+        let metric = Metric(
+            id: UUID(),
+            title: "Bitcoin",
+            measure: "USD",
+            type: .json,
+            request: RequestData(
+                headers: ["Authorization": "secret"],
+                method: "GET",
+                url: URL(string: "https://example.com/price")!,
+                requestBody: "{\"q\":1}"
+            )
+        )
+        let fileURL = try MetricItemImportData.writeFile(
+            for: metric,
+            options: MetricExportOptions(includeRequest: true, includeWidgetStyle: true, includeHeaders: false)
+        )
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+
+        let data = try Data(contentsOf: fileURL)
+        let imported = try JsonMetricParser().parse(data: data)
+        let json = String(decoding: data, as: UTF8.self)
+
+        XCTAssertEqual(imported.payload?.request?.url.absoluteString, "https://example.com/price")
+        XCTAssertEqual(imported.payload?.request?.headers, [:])
+        XCTAssertEqual(imported.payload?.request?.requestBody, "{\"q\":1}")
+        XCTAssertFalse(json.contains("secret"))
+    }
+
+    func testCurlIncludesMethodHeadersBodyAndResolvedURL() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let clock = calendar.date(from: DateComponents(year: 2026, month: 3, day: 4))!
+        let request = RequestData(
+            headers: ["Z-Token": "it's", "Accept": "application/json"],
+            method: "post",
+            url: URL(string: "https://example.com/{today}")!,
+            requestBody: "{\"a\":1}"
+        )
+
+        let command = MetricShareComposer.curlCommand(
+            for: request,
+            includeHeaders: true,
+            clock: clock,
+            timezone: TimeZone(secondsFromGMT: 0)!
+        )
+
+        XCTAssertEqual(
+            command,
+            """
+            curl -X 'POST' \\
+              -H 'Accept: application/json' \\
+              -H 'Z-Token: it'\\''s' \\
+              --data-raw '{"a":1}' \\
+              'https://example.com/2026-03-04'
+            """
+        )
+    }
+
+    func testCurlOmitsHeadersWhenDisabled() {
+        let request = RequestData(
+            headers: ["Authorization": "secret"],
+            method: "GET",
+            url: URL(string: "https://example.com/price")!
+        )
+
+        let command = MetricShareComposer.curlCommand(for: request, includeHeaders: false)
+
+        XCTAssertFalse(command.contains("secret"))
+        XCTAssertFalse(command.contains("-H"))
+        XCTAssertTrue(command.contains("curl -X 'GET'"))
+        XCTAssertTrue(command.contains("'https://example.com/price'"))
+    }
+
+    func testCurlShareIsPlainText() {
+        let command = "curl -X 'GET' \\\n  'https://example.com'"
+        let payload = MetricSharePayload(
+            image: UIImage(),
+            imageURL: nil,
+            metricURL: nil,
+            caption: command,
+            kind: .curl,
+            includesRequest: true,
+            includesHeaders: false,
+            text: command
+        )
+
+        XCTAssertFalse(payload.includesFile)
+        XCTAssertTrue(payload.fileURLs.isEmpty)
+        XCTAssertEqual(payload.activityItems.count, 1)
+        XCTAssertEqual((payload.activityItems[0] as? MetricSharePlainTextItem)?.text, command)
+    }
+
     func testImageOnlyShareOmitsFileAndCaption() {
         let imageURL = FileManager.default.temporaryDirectory.appendingPathComponent("share.png")
         let payload = MetricSharePayload(

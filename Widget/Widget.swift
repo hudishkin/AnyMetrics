@@ -58,7 +58,7 @@ struct Provider: IntentTimelineProvider {
         // Fetching again here leaves the previous lock-screen entry (with the stale mark)
         // up until the extension's own request returns.
         if metric.isReadyForWidgetDisplay() {
-            completion(Self.timeline(metric: metric, configuration: configuration, at: Date()))
+            completion(Self.timeline(metric: metric, configuration: configuration, family: context.family, at: Date()))
             return
         }
 
@@ -66,20 +66,27 @@ struct Provider: IntentTimelineProvider {
             Metric.materializeWidgetBackgrounds(fetched) { resolved in
                 let saved = store.saveRefresh(resolved)
                 let display = store.metrics[saved.id] ?? saved
-                completion(Self.timeline(metric: display, configuration: configuration, at: Date()))
+                completion(Self.timeline(metric: display, configuration: configuration, family: context.family, at: Date()))
             }
         }
     }
 
-    private static func timeline(metric: Metric, configuration: ConfigurationIntent, at date: Date) -> Timeline<AMEntry> {
+    private static func timeline(
+        metric: Metric,
+        configuration: ConfigurationIntent,
+        family: WidgetFamily,
+        at date: Date
+    ) -> Timeline<AMEntry> {
         let entry = AMEntry(date: date, configuration: configuration, metric: metric)
-        let policy: TimelineReloadPolicy
-        if let interval = metric.interval, interval > 0 {
-            policy = .after(date.addingTimeInterval(TimeInterval(interval)))
-        } else {
-            policy = .atEnd
-        }
-        return Timeline(entries: [entry], policy: policy)
+        let interval = metric.interval.flatMap { $0 > 0 ? TimeInterval($0) : nil }
+            ?? WidgetRefreshSchedule.defaultInterval
+        let next = WidgetRefreshSchedule.nextRefresh(
+            from: date,
+            interval: interval,
+            metricId: metric.id,
+            family: String(describing: family)
+        )
+        return Timeline(entries: [entry], policy: .after(next))
     }
 }
 

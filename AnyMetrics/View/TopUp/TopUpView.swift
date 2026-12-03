@@ -5,22 +5,33 @@ import VVSI
 struct TopUpView: View {
 
     @StateObject
-    private var viewState: ViewState<Interactor>
+    var viewState: ViewState<Interactor>
+    @ObservedObject
+    private var session = AuthSession.shared
     @Environment(\.colorScheme)
     private var colorScheme
     @State
     private var errorMessage: String?
     @State
     private var didLoad = false
+    @State
+    var showsMemberPrices = false
+    private var showsModePicker: Bool
     private var onPurchased: () -> Void
 
     init(
         balance: Int,
         paid: Bool,
-        store: CreditProductLoading = StoreKitCreditStore(),
+        mode: PurchaseMode = .credits,
+        showsModePicker: Bool = true,
+        store: CreditProductLoading? = nil,
         onPurchased: @escaping () -> Void = {}
     ) {
-        _viewState = StateObject(wrappedValue: ViewState(Interactor(balance: balance, paid: paid, store: store)))
+        let resolved = store ?? (isPreview ? PreviewCreditStore() : StoreKitCreditStore())
+        _viewState = StateObject(
+            wrappedValue: ViewState(Interactor(balance: balance, paid: paid, mode: mode, store: resolved))
+        )
+        self.showsModePicker = showsModePicker
         self.onPurchased = onPurchased
     }
 
@@ -30,16 +41,36 @@ struct TopUpView: View {
             .background(alignment: .top) {
                 RobotGradientWash(
                     direction: .down,
+                    style: robotStyle,
                     softness: colorScheme == .dark ? 1 : 0.92,
-                    opacity: colorScheme == .dark ? 0.24 : 0.5
+                    opacity: washOpacity
                 )
                 .frame(height: Constants.glowHeight)
                 .ignoresSafeArea(edges: .top)
+                .animation(.easeInOut(duration: 0.35), value: viewState.state.mode)
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle(AnyMetricsStrings.Profile.topUp)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if isPro {
+                            Button(AnyMetricsStrings.TopUp.Pro.cancelSubscription) {
+                                viewState.trigger(.manageSubscription)
+                            }
+                        }
+                        Button(AnyMetricsStrings.TopUp.restore) {
+                            viewState.trigger(.restore)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .disabled(viewState.state.isPurchasing)
+                    .accessibilityLabel(AnyMetricsStrings.TopUp.more)
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 purchaseBar
             }
@@ -55,6 +86,7 @@ struct TopUpView: View {
                         errorMessage = message
                     }
                 case .purchased:
+                    showsMemberPrices = false
                     onPurchased()
                 }
             }
@@ -68,12 +100,43 @@ struct TopUpView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .sheet(isPresented: $showsMemberPrices) {
+                MemberPricesSheet(
+                    memberOffers: viewState.state.memberOffers,
+                    regularOffers: viewState.state.regularOffers,
+                    isLoading: viewState.state.isLoading,
+                    loadFailed: viewState.state.loadFailed,
+                    onClose: { showsMemberPrices = false }
+                )
+            }
+    }
+
+    /// Active Pro keeps the black face on every tab; browsing Pro still previews it.
+    var robotStyle: RobotFaceView.Style {
+        if isPro || viewState.state.mode == .subscription {
+            return .premium
+        }
+        return .standard
+    }
+
+    var isPro: Bool {
+        session.account?.subscription.pro == true
+    }
+
+    private var washOpacity: CGFloat {
+        if robotStyle == .premium {
+            return colorScheme == .dark ? 0.4 : 0.28
+        }
+        return colorScheme == .dark ? 0.24 : 0.5
     }
 
     private var screen: some View {
         ScrollView {
             VStack(spacing: 24) {
                 header
+                if showsModePicker {
+                    modePicker
+                }
                 packs
             }
             .padding(.horizontal, Constants.horizontalPadding)
@@ -84,219 +147,78 @@ struct TopUpView: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            RobotFaceView(size: Constants.robotSize, kind: .glance)
-            Text(AnyMetricsStrings.TopUp.headline)
+            RobotFaceView(size: Constants.robotSize, kind: .glance, style: robotStyle)
+            Text(headline)
                 .font(Constants.fontTitle)
                 .foregroundColor(Constants.textColor)
-            Text(AnyMetricsStrings.TopUp.subtitle)
+            Text(subtitle)
                 .font(Constants.fontSubtitle)
                 .foregroundColor(Constants.secondaryColor)
                 .fixedSize(horizontal: false, vertical: true)
-            if showsBalance {
-                Text(AnyMetricsStrings.TopUp.balance(GenerationCountLabel.text(viewState.state.balance)))
-                    .font(Constants.fontBadge)
-                    .foregroundColor(Constants.textColor)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Constants.chipFill)
-                    .clipShape(Capsule())
-            }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
+        .animation(.easeInOut(duration: 0.25), value: viewState.state.mode)
     }
 
-    private var showsBalance: Bool {
-        viewState.state.paid || viewState.state.balance > 0
+    private var headline: String {
+        switch viewState.state.mode {
+        case .credits:
+            return AnyMetricsStrings.TopUp.headline
+        case .subscription:
+            return AnyMetricsStrings.TopUp.Pro.headline
+        }
+    }
+
+    private var subtitle: String {
+        switch viewState.state.mode {
+        case .credits:
+            return AnyMetricsStrings.TopUp.subtitle
+        case .subscription:
+            return AnyMetricsStrings.TopUp.Pro.subtitle
+        }
+    }
+
+    private var modePicker: some View {
+        Picker(AnyMetricsStrings.TopUp.Mode.title, selection: modeBinding) {
+            Text(AnyMetricsStrings.TopUp.Mode.credits).tag(PurchaseMode.credits)
+            Text(AnyMetricsStrings.TopUp.Mode.pro).tag(PurchaseMode.subscription)
+        }
+        .pickerStyle(.segmented)
+        .disabled(viewState.state.isPurchasing)
+        .accessibilityIdentifier("topup.mode")
+    }
+
+    private var modeBinding: Binding<PurchaseMode> {
+        Binding(
+            get: { viewState.state.mode },
+            set: { newMode in
+                guard newMode != viewState.state.mode, !viewState.state.isPurchasing else { return }
+                ImpactHelper.impactLight()
+                viewState.trigger(.setMode(newMode))
+            }
+        )
     }
 
     @ViewBuilder
     private var packs: some View {
-        if viewState.state.isLoading && viewState.state.offers.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity)
-                .padding(.top, 24)
-        } else if viewState.state.offers.isEmpty {
-            VStack(spacing: 16) {
-                Text(emptyMessage)
-                    .font(Constants.fontSubtitle)
-                    .foregroundColor(Constants.secondaryColor)
-                    .multilineTextAlignment(.center)
-                retryButton
-            }
-            .frame(maxWidth: .infinity)
-        } else {
-            VStack(spacing: 10) {
-                ForEach(viewState.state.offers) { offer in
-                    offerCard(offer)
-                }
-            }
+        switch viewState.state.mode {
+        case .credits:
+            creditPacks
+        case .subscription:
+            subscriptionContent
         }
     }
 
-    private var emptyMessage: String {
-        viewState.state.loadFailed
-            ? AnyMetricsStrings.TopUp.loadFailed
-            : AnyMetricsStrings.TopUp.empty
-    }
-
-    private func offerCard(_ offer: CreditOffer) -> some View {
-        let selected = offer.id == viewState.state.selectedID
-        return Button {
-            guard !viewState.state.isPurchasing else { return }
-            ImpactHelper.impactLight()
-            viewState.trigger(.select(offer.id))
-        } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                if offer.isBest || offer.savingsPercent != nil {
-                    badges(offer)
-                        .padding(.leading, Constants.checkColumn)
-                }
-                HStack(alignment: .center, spacing: 14) {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundColor(selected ? Constants.textColor : Constants.secondaryColor)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(GenerationCountLabel.text(offer.credits))
-                            .font(Constants.fontRow)
-                            .foregroundColor(Constants.textColor)
-                        Text(AnyMetricsStrings.TopUp.perGeneration(offer.perCreditPrice))
-                            .font(Constants.fontCaption)
-                            .foregroundColor(offer.isBest ? Constants.textColor : Constants.secondaryColor)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(offer.displayPrice)
-                        .font(Constants.fontPrice)
-                        .foregroundColor(Constants.textColor)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Constants.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: Constants.cardCorner, style: .continuous))
-            .overlay {
-                cardStroke(selected: selected, best: offer.isBest)
-            }
-            .contentShape(Rectangle())
+    func emptyState(message: String) -> some View {
+        VStack(spacing: 16) {
+            Text(message)
+                .font(Constants.fontSubtitle)
+                .foregroundColor(Constants.secondaryColor)
+                .multilineTextAlignment(.center)
+            retryButton
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("topup.product.\(offer.id)")
-    }
-
-    private func badges(_ offer: CreditOffer) -> some View {
-        HStack(spacing: 6) {
-            if offer.isBest {
-                Text(AnyMetricsStrings.TopUp.best)
-                    .font(Constants.fontBadge)
-                    .lineLimit(1)
-                    .foregroundColor(Constants.badgeInk)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(LinearGradient(gradient: Constants.accent, startPoint: .leading, endPoint: .trailing))
-                    .clipShape(Capsule())
-            }
-            if let savings = offer.savingsPercent {
-                Text(AnyMetricsStrings.TopUp.save("\(savings)%"))
-                    .font(Constants.fontBadge)
-                    .lineLimit(1)
-                    .foregroundColor(Constants.textColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Constants.chipFill)
-                    .clipShape(Capsule())
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func cardStroke(selected: Bool, best: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Constants.cardCorner, style: .continuous)
-        if selected, best {
-            AIGradientBorder(cornerRadius: Constants.cardCorner)
-        } else if selected {
-            shape.strokeBorder(Constants.textColor.opacity(0.45), lineWidth: 1.5)
-        }
-    }
-
-    private var benefits: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            benefit(icon: "infinity", text: AnyMetricsStrings.TopUp.noExpiry)
-            benefit(icon: "checkmark.seal", text: AnyMetricsStrings.TopUp.oneTime)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
-    }
-
-    private func benefit(icon: String, text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(Constants.textColor)
-                .frame(width: 22)
-            Text(text)
-                .font(Constants.fontBenefit)
-                .foregroundColor(Constants.textColor)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private var purchaseBar: some View {
-        if let offer = selectedOffer {
-            VStack(spacing: 14) {
-                benefits
-                VStack(spacing: 10) {
-                    buyButton(offer)
-                    legalLinks
-                }
-            }
-            .padding(.horizontal, Constants.horizontalPadding)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
-            .background(Color(uiColor: .systemBackground))
-        }
-    }
-
-    private func buyButton(_ offer: CreditOffer) -> some View {
-        Button {
-            ImpactHelper.impactButton()
-            viewState.trigger(.purchase)
-        } label: {
-            ZStack {
-                Text(AnyMetricsStrings.TopUp.buy(offer.displayPrice))
-                    .opacity(viewState.state.isPurchasing ? 0 : 1)
-                if viewState.state.isPurchasing {
-                    ProgressView()
-                        .tint(Constants.buttonText)
-                }
-            }
-            .font(Constants.fontButton)
-            .foregroundColor(Constants.buttonText)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(Constants.textColor)
-            .clipShape(RoundedRectangle(cornerRadius: Constants.buttonCorner, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(viewState.state.isPurchasing)
-        .accessibilityIdentifier("topup.buy")
-    }
-
-    private var legalLinks: some View {
-        HStack(spacing: 8) {
-            Link(AnyMetricsStrings.TopUp.terms, destination: AppConfig.Urls.terms)
-            Text("·")
-            Link(AnyMetricsStrings.Info.privacy, destination: AppConfig.Urls.privacyPolicy)
-        }
-        .font(Constants.fontLegal)
-        .foregroundColor(Constants.secondaryColor)
-        .tint(Constants.secondaryColor)
-    }
-
-    private var selectedOffer: CreditOffer? {
-        viewState.state.offers.first { $0.id == viewState.state.selectedID }
+        .frame(maxWidth: .infinity)
     }
 
     private var retryButton: some View {
@@ -315,29 +237,14 @@ struct TopUpView: View {
     }
 }
 
-enum GenerationCountLabel {
-    static func text(_ count: Int) -> String {
-        let language = Locale.current.language.languageCode?.identifier
-        let value = abs(count) % 100
-        let last = value % 10
-        if language == "ru" {
-            if last == 1, value != 11 {
-                return AnyMetricsStrings.TopUp.generationsOne(count)
-            }
-            if (2...4).contains(last), !(12...14).contains(value) {
-                return AnyMetricsStrings.TopUp.generationsFew(count)
-            }
-            return AnyMetricsStrings.TopUp.generationsMany(count)
-        }
-        if count == 1 {
-            return AnyMetricsStrings.TopUp.generationsOne(count)
-        }
-        return AnyMetricsStrings.TopUp.generationsMany(count)
-    }
-}
-
 #Preview {
     NavigationStack {
         TopUpView(balance: 0, paid: false)
+    }
+}
+
+#Preview("Pro") {
+    NavigationStack {
+        TopUpView(balance: 2, paid: true, mode: .subscription)
     }
 }

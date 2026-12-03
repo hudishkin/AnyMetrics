@@ -99,10 +99,18 @@ enum AnalyticsEvents {
         log("app_link_copied")
     }
 
-    static func metricShared(includeRequest: Bool, includesFile: Bool, activity: String?) {
+    static func metricShared(
+        includeRequest: Bool,
+        includesFile: Bool,
+        includeHeaders: Bool,
+        kind: String,
+        activity: String?
+    ) {
         var parameters: [String: Any] = [
             "include_request": flag(includeRequest),
-            "includes_file": flag(includesFile)
+            "includes_file": flag(includesFile),
+            "include_headers": flag(includeHeaders),
+            "kind": kind
         ]
         if let activity, !activity.isEmpty {
             parameters["activity"] = clipped(activity)

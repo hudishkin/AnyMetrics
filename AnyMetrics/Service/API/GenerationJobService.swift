@@ -8,6 +8,8 @@ protocol GenerationNetworking {
         simulation: Bool
     ) async throws -> BuilderAPI.AcceptedJob
 
+    func jobs() async throws -> BuilderAPI.JobList
+
     func job(_ id: UUID) async throws -> BuilderAPI.Job
 
     func answer(job id: UUID, text: String) async throws -> BuilderAPI.AcceptedJob
@@ -29,6 +31,12 @@ struct SessionGenerationNetworking: GenerationNetworking {
     ) async throws -> BuilderAPI.AcceptedJob {
         try await AuthSession.shared.authorized { client in
             try await client.generate(body, idempotencyKey: idempotencyKey, simulation: simulation)
+        }
+    }
+
+    func jobs() async throws -> BuilderAPI.JobList {
+        try await AuthSession.shared.authorized { client in
+            try await client.jobs()
         }
     }
 
@@ -128,11 +136,65 @@ final class GenerationJobService: ObservableObject {
         }
     }
 
+    /// Pulls the account job list from the server and merges it into the local store.
+    /// A `jobId` on the list means a credit was already spent for that attempt.
+    @discardableResult
+    func syncHistory() async throws -> [GenerationJobRecord] {
+        alignServer()
+        guard hasSession(), let server = loadedServerID else { return jobs.filter { $0.jobId != nil } }
+        let list = try await networking.jobs()
+        for summary in list.jobs {
+            merge(summary, serverID: server)
+        }
+        for record in jobs where record.isPolling {
+            guard let jobId = record.jobId else { continue }
+            beginPolling(jobId, serverID: server)
+        }
+        return jobs.filter { $0.jobId != nil }
+    }
+
+    private func merge(_ summary: BuilderAPI.JobSummary, serverID: String) {
+        if var existing = jobs.first(where: { $0.jobId == summary.jobId }) {
+            existing.prompt = summary.prompt
+            existing.status = summary.status
+            existing.createdAt = summary.createdAt
+            if let simulation = summary.simulation {
+                existing.simulation = simulation
+            }
+            if let job = existing.job, job.status != summary.status {
+                existing.job = nil
+            }
+            if summary.status != .failed {
+                existing.failure = nil
+            }
+            upsert(existing, serverID: serverID)
+            return
+        }
+        upsert(
+            GenerationJobRecord(
+                idempotencyKey: summary.jobId.uuidString.lowercased(),
+                prompt: summary.prompt,
+                locale: "",
+                sourceURL: nil,
+                sourceMetric: nil,
+                jobId: summary.jobId,
+                status: summary.status,
+                startedAt: summary.createdAt,
+                createdAt: summary.createdAt,
+                job: nil,
+                failure: nil,
+                simulation: summary.simulation ?? false
+            ),
+            serverID: serverID
+        )
+    }
+
     @discardableResult
     func start(
         prompt: String,
         locale: String,
         sourceURL: String? = nil,
+        sourceMetric: BuilderAPI.MetricInput? = nil,
         simulation: Bool = false,
         idempotencyKey: String? = nil
     ) async throws -> GenerationJobRecord {
@@ -154,6 +216,7 @@ final class GenerationJobService: ObservableObject {
                 prompt: text,
                 locale: locale,
                 sourceURL: sourceURL,
+                sourceMetric: sourceMetric,
                 simulation: simulation
             )
             upsert(record)
@@ -163,6 +226,7 @@ final class GenerationJobService: ObservableObject {
             $0.prompt == text
                 && $0.locale == locale
                 && $0.sourceURL == sourceURL
+                && $0.sourceMetric == sourceMetric
                 && $0.simulation == simulation
                 && ($0.jobId == nil || $0.isPolling)
         }) {
@@ -174,6 +238,7 @@ final class GenerationJobService: ObservableObject {
             prompt: text,
             locale: locale,
             sourceURL: sourceURL,
+            sourceMetric: sourceMetric,
             simulation: simulation
         )
         upsert(record)
@@ -195,6 +260,7 @@ final class GenerationJobService: ObservableObject {
         prompt: String,
         locale: String,
         sourceURL: String?,
+        sourceMetric: BuilderAPI.MetricInput?,
         simulation: Bool
     ) -> GenerationJobRecord {
         let stamp = now()
@@ -203,6 +269,7 @@ final class GenerationJobService: ObservableObject {
             prompt: prompt,
             locale: locale,
             sourceURL: sourceURL,
+            sourceMetric: sourceMetric,
             jobId: nil,
             status: nil,
             startedAt: stamp,
@@ -319,7 +386,8 @@ final class GenerationJobService: ObservableObject {
         let body = BuilderAPI.GenerateRequest(
             prompt: record.prompt,
             locale: record.locale,
-            sourceUrl: record.sourceURL
+            sourceUrl: record.sourceURL,
+            sourceMetric: record.sourceMetric
         )
         do {
             let accepted = try await generate(

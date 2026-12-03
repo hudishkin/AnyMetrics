@@ -78,6 +78,14 @@ public struct RequestData: Hashable, Sendable {
 
 public enum TypeMetric: String, Codable, CaseIterable, Sendable {
     case json, checkStatus, web
+    /// Tabular text; parsed to `{ "rows": [ {header: cell}, ... ] }` then parseRules/pipeline.
+    case csv
+    /// RSS 2.0 feed → `{ "items": [ ... ] }`.
+    case rss
+    /// Atom feed → `{ "items": [ ... ] }`.
+    case atom
+    /// Generic XML → `{ "root": ... }`. Prefer rss/atom when applicable.
+    case xml
 }
 
 public struct Metric: Hashable, Identifiable, Sendable {
@@ -88,6 +96,9 @@ public struct Metric: Hashable, Identifiable, Sendable {
 
     /// How the HTTP response is interpreted: parsed text/status or raw image body.
     public var resultKind: MetricResultKind = .content
+
+    /// Semantic value type for analytics. `.auto` resolves from history at report time.
+    public var valueKind: MetricValueKind = .auto
 
     /// Store value after parse and format
     public var result: String = ""
@@ -105,12 +116,23 @@ public struct Metric: Hashable, Identifiable, Sendable {
     public var formatter: MetricValueFormatter?
     public var rules: ParseRules?
 
+    /// Recipe schema generation. Missing / 1 = legacy parseRules only.
+    public var schemaVersion: Int = 1
+    /// Optional declarative pipeline (schemaVersion ≥ 2).
+    public var pipeline: TransformPipeline?
+
     public var created: Date = Date()
     public var updated: Date?
 
     public var author: String?
     public var description: String?
     public var website: URL?
+
+    /// Gallery Pro card. Not stored for dashboard metrics.
+    public var pro: Bool = false
+
+    /// Gallery card with `request` stripped until Pro is unlocked.
+    public var lock: Bool = false
 
     /// Widget refresh interval in seconds
     public var interval: Int?
@@ -144,6 +166,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
         measure: String,
         type: TypeMetric,
         resultKind: MetricResultKind = .content,
+        valueKind: MetricValueKind = .auto,
         result: String = "",
         resultImagePath: String? = nil,
         resultWithError: Bool = false,
@@ -151,6 +174,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
         request: RequestData? = nil,
         formatter: MetricValueFormatter? = nil,
         rules: ParseRules? = nil,
+        schemaVersion: Int = 1,
+        pipeline: TransformPipeline? = nil,
         created: Date = Date(),
         updated: Date? = nil,
         author: String? = nil,
@@ -165,6 +190,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
         self.measure = measure
         self.type = type
         self.resultKind = resultKind
+        self.valueKind = valueKind
         self.result = result
         self.resultImagePath = resultImagePath
         self.resultWithError = resultWithError
@@ -172,6 +198,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
         self.request = request
         self.formatter = formatter
         self.rules = rules
+        self.schemaVersion = schemaVersion
+        self.pipeline = pipeline
         self.created = created
         self.updated = updated
         self.author = author
@@ -232,6 +260,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
             measure: measure,
             type: type,
             resultKind: resultKind,
+            valueKind: valueKind,
             result: result,
             resultImagePath: nil,
             resultWithError: resultWithError,
@@ -239,6 +268,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
             request: request,
             formatter: formatter,
             rules: rules,
+            schemaVersion: schemaVersion,
+            pipeline: pipeline,
             created: created.addingTimeInterval(1),
             updated: updated,
             author: author,
@@ -317,6 +348,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
             measure: measure,
             type: type,
             resultKind: resultKind,
+            valueKind: valueKind,
             result: result,
             resultImagePath: nil,
             resultWithError: resultWithError,
@@ -324,6 +356,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
             request: request,
             formatter: formatter,
             rules: rules,
+            schemaVersion: schemaVersion,
+            pipeline: pipeline,
             created: Date(),
             updated: nil,
             author: author,
@@ -370,5 +404,59 @@ public struct Metric: Hashable, Identifiable, Sendable {
             copy.widgetAppearance = materialized
             completion(copy)
         }
+    }
+}
+
+public enum WidgetRefreshSchedule {
+    /// Used when the metric leaves refresh timing to the system (`interval == nil`),
+    /// so widgets still spread across distinct phase slots instead of waking together.
+    public static let defaultInterval: TimeInterval = 15 * 60
+
+    /// Next reload aligned to a per-metric/family phase grid of step `interval`.
+    /// First wake after an arbitrary time lands in `[interval / 2, 1.5 * interval]`;
+    /// steady-state refreshes stay exactly `interval` apart without drifting together.
+    public static func nextRefresh(
+        from date: Date,
+        interval: TimeInterval,
+        metricId: UUID,
+        family: String? = nil
+    ) -> Date {
+        guard interval.isFinite, interval > 0 else { return date }
+        let phase = phaseOffset(metricId: metricId, interval: interval, family: family)
+        let earliest = date.timeIntervalSinceReferenceDate + interval / 2
+        let cycles = ceil((earliest - phase) / interval)
+        return Date(timeIntervalSinceReferenceDate: cycles * interval + phase)
+    }
+
+    /// Stable phase in `[0, interval)` derived from all 16 UUID bytes and optional widget family.
+    public static func phaseOffset(
+        metricId: UUID,
+        interval: TimeInterval,
+        family: String? = nil
+    ) -> TimeInterval {
+        guard interval.isFinite, interval >= 1 else { return 0 }
+        let span = UInt64(min(interval.rounded(.down), 86_400))
+        return TimeInterval(stableHash(metricId: metricId, family: family) % span)
+    }
+
+    /// Deterministic 64-bit FNV-1a across all UUID bytes (process-independent, unlike `Hasher`).
+    private static func stableHash(metricId: UUID, family: String?) -> UInt64 {
+        var hash: UInt64 = 0xcbf29ce484222325
+        let prime: UInt64 = 0x100000001b3
+        withUnsafeBytes(of: metricId.uuid) { bytes in
+            for byte in bytes {
+                hash ^= UInt64(byte)
+                hash &*= prime
+            }
+        }
+        if let family, !family.isEmpty {
+            hash ^= 0xff
+            hash &*= prime
+            for byte in family.utf8 {
+                hash ^= UInt64(byte)
+                hash &*= prime
+            }
+        }
+        return hash
     }
 }

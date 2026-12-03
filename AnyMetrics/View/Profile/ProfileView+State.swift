@@ -3,17 +3,21 @@ import VVSI
 
 extension ProfileView {
 
+    enum Phase: Equatable {
+        case loading
+        case account(BuilderAPI.Account)
+        case signIn(providers: [BuilderAPI.SignInProvider], signingIn: BuilderAPI.SignInProvider?)
+        /// Providers or `/me` failed. `signedIn` controls retry + logout affordances.
+        case failed(signedIn: Bool)
+    }
+
     struct VState: StateProtocol {
-        var account: BuilderAPI.Account?
-        var isSignedIn = false
-        var providers: [BuilderAPI.SignInProvider] = []
-        var isLoading = true
+        var phase: Phase = .loading
         var isSubmitting = false
-        var signingIn: BuilderAPI.SignInProvider?
-        var loadFailed = false
     }
 
     enum VAction: ActionProtocol {
+        case appear
         case load
         case logOut
         case deleteAccount
@@ -22,5 +26,17 @@ extension ProfileView {
 
     enum VNotification: NotificationProtocol {
         case error(String)
+        case signedIn
+    }
+}
+
+extension ProfileView.Phase {
+    var isSignedIn: Bool {
+        switch self {
+        case .account, .failed(signedIn: true):
+            return true
+        case .loading, .signIn, .failed(signedIn: false):
+            return false
+        }
     }
 }

@@ -51,7 +51,7 @@ struct MetricResponseView: View {
         switch requestViewState.state.typeMetric {
         case .web:
             return .html
-        case .json, .checkStatus:
+        case .json, .checkStatus, .csv, .rss, .atom, .xml:
             return .json
         }
     }
@@ -219,21 +219,13 @@ struct MetricResponseView: View {
                             .environmentObject(viewState)
                             .environmentObject(requestViewState)
                     } label: {
-                        Button(action: {
+                        PrimaryActionButton(
+                            title: AnyMetricsStrings.Addmetric.Button.next,
+                            isEnabled: enableNextButton()
+                        ) {
                             showNext = true
                             formSession.advance(to: AnalyticsEvents.FormStep.display)
-                        }, label: {
-                            Spacer()
-                            Text(AnyMetricsStrings.Addmetric.Button.next)
-                                .font(Constants.mainButtonFont).padding()
-                            Spacer()
-                        })
-                        .frame(maxWidth: .infinity)
-                        .foregroundColor(Constants.buttonTextColor)
-                        .background(Constants.buttonBackground)
-                        .cornerRadius(Constants.mainButtonCorner)
-                        .disabled(!enableNextButton())
-                        .opacity(opacityButton())
+                        }
                     }
                 })
                 .padding()
@@ -278,10 +270,18 @@ struct MetricResponseView: View {
     }
 
     func getRulesPlaceholder() -> String {
-        if requestViewState.state.typeMetric == .json {
+        switch requestViewState.state.typeMetric {
+        case .json, .checkStatus:
             return AnyMetricsStrings.Addmetric.Field.jsonParseRulePlaceholder
+        case .web:
+            return AnyMetricsStrings.Addmetric.Field.htmlParseRulePlaceholder
+        case .csv:
+            return AnyMetricsStrings.Addmetric.Field.csvParseRulePlaceholder
+        case .xml:
+            return AnyMetricsStrings.Addmetric.Field.xmlParseRulePlaceholder
+        case .rss, .atom:
+            return AnyMetricsStrings.Addmetric.Field.feedParseRulePlaceholder
         }
-        return AnyMetricsStrings.Addmetric.Field.htmlParseRulePlaceholder
     }
 
     func getResultText() -> String {
@@ -300,10 +300,6 @@ struct MetricResponseView: View {
         } else {
             return String(viewState.state.maxLengthValue)
         }
-    }
-
-    func opacityButton() -> CGFloat {
-        enableNextButton() ? Constants.opacityEnable : Constants.opacityDisable
     }
 
     func enableNextButton() -> Bool {

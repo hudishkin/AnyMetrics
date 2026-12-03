@@ -15,48 +15,22 @@ struct GalleryView: View {
 
     @StateObject
     private var viewState: ViewState<Interactor> = .init(Interactor())
+    @StateObject
+    private var generateCoordinator = GalleryGenerateCoordinator()
     @Binding
     var allowDismissed: Bool
     var onPickMetric: ((Metric) -> Void)? = nil
-    @State 
+    @State
     var searchText: String = ""
     @State
     var catalogTab: CatalogTab
     @State
-    var showAddMenu: Bool = false
-    @State
-    var showImportMenu: Bool = false
-    @State
     var showEmailForm: Bool = false
     @State
-    var showGenerate: Bool = false
-    @State
-    private var showSignInForGenerate = false
-    @State
-    private var generateJobID: UUID?
-    @State
-    private var generateRoute = "new"
-    /// Same instance the open screen observes. A list link does not rebuild that screen.
-    @StateObject
-    private var generateReopen = GenerateReopen()
-    /// Set by Generate New. The finished card stays until then.
-    @State
-    private var resultDismissed = false
-    /// Job started on the open screen. The route id cannot change while that screen is up.
-    @State
-    private var restoreJobID: UUID?
-    @State
-    var personalPendingDelete: Metric?
-    @State
-    private var didLogOpen = false
-    @State
     private var formSession = MetricFormSession(tracksFunnel: true)
+    @State
+    private var isSearchFieldActive = false
 
-    init(allowDismissed: Binding<Bool>, onPickMetric: ((Metric) -> Void)? = nil) {
-        _allowDismissed = allowDismissed
-        self.onPickMetric = onPickMetric
-        _catalogTab = State(initialValue: onPickMetric == nil ? .personal : .gallery)
-    }
     @Environment(\.presentationMode)
     var presentationMode: Binding<PresentationMode>
     @EnvironmentObject
@@ -64,134 +38,25 @@ struct GalleryView: View {
     @ObservedObject
     private var session = AuthSession.shared
 
-    let columns = [
-        GridItem(.flexible())
-    ]
-    
+    init(allowDismissed: Binding<Bool>, onPickMetric: ((Metric) -> Void)? = nil) {
+        _allowDismissed = allowDismissed
+        self.onPickMetric = onPickMetric
+        _catalogTab = State(initialValue: onPickMetric == nil ? .personal : .gallery)
+    }
+
     var body: some View {
         NavigationView {
             ZStack {
-                List {
-                    ZStack {
-                        NavigationLink(isActive: $showGenerate) {
-                            GenerateMetricView(
-                                jobID: generateJobID,
-                                reopen: generateReopen,
-                                onDismissResult: { resultDismissed = true },
-                                onRememberJob: { jobID in
-                                    resultDismissed = false
-                                    restoreJobID = jobID
-                                }
-                            )
-                            .id(generateRoute)
-                        } label: {
-                            EmptyView()
-                        }
-                        .opacity(0)
-
-                        Button(action: openGenerate) {
-                            HStack(spacing: 12) {
-                                GenerateAIAnimation()
-                                Text(AnyMetricsStrings.Metric.Add.generateAi)
-                                    .font(Constants.itemTitleFont)
-                                Spacer(minLength: 8)
-                                if let freeAttempts {
-                                    Text(freeAttempts)
-                                        .font(Constants.itemDefaultFont)
-                                        .foregroundColor(AnyMetricsAsset.Assets.secondaryText.swiftUIColor)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                    .accessibilityIdentifier("catalog.generateByAI")
-                    .tint(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-                    .listRowSeparator(.hidden)
-                    .modifier(GenerateAIBorder())
-
-                    NavigationLink(isActive: $showAddMenu) {
-                        MetricFormView(
-                            allowDismissed: $allowDismissed,
-                            formSession: formSession,
-                            action: { metric in
-                                formSession.markSaved()
-                                addCustomMetric(metric)
-                            }
-                        )
-                        .navigationTitle(AnyMetricsStrings.Addmetric.titleNew)
-                        .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        actionLabel(
-                            icon: Image(systemName: "plus"),
-                            title: AnyMetricsStrings.Metric.Add.manual
-                        )
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .galleryActionRow()
-
-                    NavigationLink(isActive: $showImportMenu) {
-                        ImportMetricView(onImported: { metric in
-                            showImportMenu = false
-                            saveMetric(
-                                metric,
-                                source: AnalyticsEvents.Source.imported,
-                                dismissGallery: true,
-                                storeInPersonal: true
-                            )
-                        })
-                        .navigationTitle(AnyMetricsStrings.Import.title)
-                        .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        actionLabel(
-                            icon: Image(systemName: "square.and.arrow.down"),
-                            title: AnyMetricsStrings.Metric.Add.importRow
-                        )
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .galleryActionRow()
-
-                    Picker(AnyMetricsStrings.Catalog.personal, selection: $catalogTab) {
-                        Text(AnyMetricsStrings.Catalog.personal).tag(CatalogTab.personal)
-                        Text(AnyMetricsStrings.Gallery.title).tag(CatalogTab.gallery)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .listRowSeparator(.hidden)
-                    .galleryListRowSurface()
-                    .accessibilityIdentifier("catalog.tabs")
-
-                    if isSearching {
-                        personalRows
-                        galleryRows
-                    } else if catalogTab == .personal {
-                        personalRows
-                    } else {
-                        galleryRows
-                    }
-                }
+                catalogList
                 if viewState.state.showLoading {
                     ProgressView()
                 }
-
                 if showsNoResults {
-                    VStack(alignment: .center) {
-                        Text(AnyMetricsStrings.Gallery.noMetricMessage)
-                            .font(Constants.itemDefaultFont)
-                            .foregroundColor(AnyMetricsAsset.Assets.secondaryText.swiftUIColor)
-                            .multilineTextAlignment(.center)
-                            .padding()
-                        Button {
-                            presentGalleryMail()
-                        } label: {
-                            Text(AnyMetricsStrings.Gallery.Button.send)
-                                .font(Constants.itemTitleFont)
-                                .foregroundColor(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-                        }.buttonStyle(PlainButtonStyle())
-                    }
+                    NoResultsOverlay(onSend: presentGalleryMail)
                 }
-
+            }
+            .background {
+                SearchFocusObserver(isActive: $isSearchFieldActive)
             }
             .padding(0)
             .navigationTitle(isPicker ? AnyMetricsStrings.Gallery.title : AnyMetricsStrings.Metric.Add.title)
@@ -203,21 +68,26 @@ struct GalleryView: View {
                     }
                 }
             }
+            .onReceive(viewState.notifications, perform: handleNotification)
+            .alert(
+                AnyMetricsStrings.Common.error,
+                isPresented: errorAlertBinding
+            ) {
+                Button(AnyMetricsStrings.Common.ok, role: .cancel) {
+                    viewState.trigger(.clearError)
+                }
+            } message: {
+                Text(viewState.state.errorMessage ?? "")
+            }
             .alert(
                 AnyMetricsStrings.Metric.Actions.sure,
-                isPresented: Binding(
-                    get: { personalPendingDelete != nil },
-                    set: { if !$0 { personalPendingDelete = nil } }
-                )
+                isPresented: deleteAlertBinding
             ) {
                 Button(AnyMetricsStrings.Metric.Actions.confirmDelete, role: .destructive) {
-                    if let metric = personalPendingDelete {
-                        mainState.trigger(.deletePersonalMetric(metric.id))
-                    }
-                    personalPendingDelete = nil
+                    viewState.trigger(.confirmDeletePersonal)
                 }
                 Button(AnyMetricsStrings.Common.close, role: .cancel) {
-                    personalPendingDelete = nil
+                    viewState.trigger(.cancelDeletePersonal)
                 }
             } message: {
                 Text(AnyMetricsStrings.Metric.Actions.deleteMessage)
@@ -228,11 +98,17 @@ struct GalleryView: View {
                     compose.setToRecipients([AppConfig.emailForReport])
                 }
             }
-            .sheet(isPresented: $showSignInForGenerate, onDismiss: finishSignInForGenerate) {
+            .sheet(isPresented: signInBinding) {
                 ProfileView(dismissOnSignIn: true)
             }
-
-
+            .sheet(isPresented: topUpBinding) {
+                TopUpSheet(
+                    balance: session.account?.balance ?? 0,
+                    paid: session.account?.paid ?? false,
+                    onPurchased: { viewState.trigger(.topUpPurchased) },
+                    onClose: { viewState.trigger(.closeTopUp) }
+                )
+            }
         }
         .listStyle(PlainListStyle())
         .searchable(
@@ -240,164 +116,139 @@ struct GalleryView: View {
             placement: .navigationBarDrawer(displayMode: catalogDetailIsOpen ? .automatic : .always)
         )
         .tint(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-        .onChange(of: searchText, perform: { newValue in
-            viewState.trigger(.search(newValue.trimmingCharacters(in: .whitespacesAndNewlines)))
-        })
-        .onAppear {
-            viewState.trigger(.onAppear)
-            mainState.trigger(.migratePersonalCatalog)
-            adoptGenerateRouteIfNeeded()
-            if !didLogOpen {
-                didLogOpen = true
-                AnalyticsEvents.galleryOpened(
-                    entry: isPicker ? AnalyticsEvents.GalleryEntry.onboarding : AnalyticsEvents.GalleryEntry.main
+        .onChange(of: searchText, perform: { _ in triggerCatalogSearch() })
+        .onChange(of: mainState.state.personalMetrics, perform: { _ in triggerCatalogSearch() })
+        .onAppear(perform: onAppearGallery)
+        .background {
+            GenerateLiveRouteMonitor(screenOpen: viewState.state.showGenerate) { jobID in
+                generateCoordinator.sync(liveJobID: jobID)
+            }
+        }
+        .onChange(of: viewState.state.showGenerate, perform: handleGenerateOpenChange)
+        .onChange(of: viewState.state.showAddMenu, perform: handleAddMenuChange)
+        .onChange(of: viewState.state.showSignIn) { shown in
+            if shown {
+                allowDismissed = false
+            }
+        }
+    }
+
+    private var catalogList: some View {
+        List {
+            if !isSearchFieldActive {
+                CatalogActions(
+                    showGenerate: generateOpenBinding,
+                    showAddMenu: addMenuBinding,
+                    showImportMenu: importMenuBinding,
+                    allowDismissed: $allowDismissed,
+                    generateJobID: generateCoordinator.jobID,
+                    generateRoute: generateCoordinator.routeToken,
+                    generateReopen: generateCoordinator.reopen,
+                    freeAttempts: freeAttempts,
+                    formSession: formSession,
+                    onGenerate: { viewState.trigger(.tapGenerate) },
+                    onDismissResult: { generateCoordinator.dismissResult() },
+                    onRememberJob: { generateCoordinator.rememberJob($0) },
+                    onAddCustom: { metric in
+                        formSession.markSaved()
+                        viewState.trigger(
+                            .addMetric(
+                                metric,
+                                source: AnalyticsEvents.Source.custom,
+                                galleryGroup: nil,
+                                storeInPersonal: true,
+                                dismissGallery: true,
+                                isPicker: isPicker
+                            )
+                        )
+                    },
+                    onImported: { metric in
+                        viewState.trigger(.setImportMenuOpen(false))
+                        viewState.trigger(
+                            .addMetric(
+                                metric,
+                                source: AnalyticsEvents.Source.imported,
+                                galleryGroup: nil,
+                                storeInPersonal: true,
+                                dismissGallery: true,
+                                isPicker: isPicker
+                            )
+                        )
+                    }
                 )
             }
-        }
-        .background {
-            // Observing the job here, not on the gallery, keeps a poll from rebuilding the open screen.
-            GenerateLiveRouteMonitor(screenOpen: showGenerate) { jobID in
-                syncGenerateRoute(liveJobID: jobID)
+
+            Picker(AnyMetricsStrings.Catalog.personal, selection: $catalogTab) {
+                Text(AnyMetricsStrings.Catalog.personal).tag(CatalogTab.personal)
+                Text(AnyMetricsStrings.Gallery.title).tag(CatalogTab.gallery)
             }
-        }
-        .onChange(of: showGenerate) { shown in
-            if shown, !session.isSignedIn {
-                showGenerate = false
-                allowDismissed = false
-                showSignInForGenerate = true
-                return
-            }
-            if !shown, showSignInForGenerate {
-                return
-            }
-            // The sheet stays put while Generate or its history is open. Back is the only way out.
-            allowDismissed = !shown
-            guard !shown else { return }
-            publishClosedJob()
-            // Let the pop finish, then keep a finished metric or open a blank screen.
-            Task { @MainActor in
-                guard !showGenerate else { return }
-                syncGenerateRoute(liveJobID: GenerationJobService.shared.live?.jobId)
-            }
-        }
-        .onChange(of: showAddMenu, perform: { shown in
-            if shown {
-                formSession.begin()
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .listRowSeparator(.hidden)
+            .galleryListRowSurface()
+            .accessibilityIdentifier("catalog.tabs")
+
+            if isSearching {
+                personalSection
+                catalogSection
+            } else if catalogTab == .personal {
+                personalSection
             } else {
-                formSession.abandonIfNeeded()
+                catalogSection
             }
-        })
+        }
+    }
+
+    private var personalSection: some View {
+        PersonalSection(
+            items: viewState.state.personalItems,
+            isSearching: isSearching,
+            showsEmptyOnPersonalTab: !isSearching && catalogTab == .personal,
+            isPicker: isPicker,
+            dashboardIDs: Set(mainState.state.metrics.keys),
+            onAdd: { metric in
+                viewState.trigger(
+                    .addMetric(
+                        metric,
+                        source: AnalyticsEvents.Source.custom,
+                        galleryGroup: nil,
+                        storeInPersonal: false,
+                        dismissGallery: false,
+                        isPicker: isPicker
+                    )
+                )
+            },
+            onRemoveFromDashboard: { viewState.trigger(.removeFromDashboard($0)) },
+            onRequestDelete: { viewState.trigger(.requestDeletePersonal($0)) }
+        )
+    }
+
+    @ViewBuilder
+    private var catalogSection: some View {
+        if !showsNoResults {
+            CatalogSection(
+                groups: viewState.state.galleryItems,
+                isPicker: isPicker,
+                dashboardIDs: Set(mainState.state.metrics.keys),
+                onAdd: { metric, groupName in
+                    viewState.trigger(
+                        .addMetric(
+                            metric,
+                            source: AnalyticsEvents.Source.gallery,
+                            galleryGroup: groupName,
+                            storeInPersonal: false,
+                            dismissGallery: false,
+                            isPicker: isPicker
+                        )
+                    )
+                },
+                onRemoveFromDashboard: { viewState.trigger(.removeFromDashboard($0)) },
+                onLockedAdd: { viewState.trigger(.tapLockedPro) }
+            )
+        }
     }
 
     private var isPicker: Bool { onPickMetric != nil }
-
-    private func openGenerate() {
-        guard session.isSignedIn else {
-            allowDismissed = false
-            showSignInForGenerate = true
-            return
-        }
-        showGenerate = true
-    }
-
-    /// The chat opens only after the sign-in sheet is gone, so the push is not dropped mid-dismiss.
-    private func finishSignInForGenerate() {
-        guard session.isSignedIn else {
-            if !catalogDetailIsOpen {
-                allowDismissed = true
-            }
-            return
-        }
-        Task { @MainActor in
-            guard session.isSignedIn else { return }
-            showGenerate = true
-        }
-    }
-
-    /// A session still in progress, or the metric waiting for Generate New.
-    private func adoptGenerateRouteIfNeeded() {
-        guard !showGenerate else { return }
-        if let jobID = GenerationJobService.shared.live?.jobId {
-            restoreJobID = jobID
-            if generateJobID == nil {
-                generateJobID = jobID
-                publishGenerateRoute()
-            }
-            return
-        }
-        guard !resultDismissed else { return }
-        if let current = restoreJobID ?? generateJobID, shouldKeepGenerateJob(current) {
-            adoptGenerateJob(current)
-        }
-    }
-
-    private func syncGenerateRoute(liveJobID: UUID?) {
-        if let liveJobID {
-            resultDismissed = false
-            restoreJobID = liveJobID
-            if generateJobID == nil {
-                generateJobID = liveJobID
-                publishGenerateRoute()
-            } else if generateJobID != liveJobID {
-                adoptGenerateJob(liveJobID)
-            }
-            return
-        }
-        if resultDismissed {
-            resultDismissed = false
-            restoreJobID = nil
-            dropGenerateRoute()
-            return
-        }
-        if let candidate = restoreJobID ?? generateJobID, shouldKeepGenerateJob(candidate) {
-            adoptGenerateJob(candidate)
-            return
-        }
-        dropGenerateRoute()
-    }
-
-    private func adoptGenerateJob(_ jobID: UUID) {
-        generateJobID = jobID
-        generateRoute = jobID.uuidString
-        publishGenerateRoute()
-    }
-
-    private func dropGenerateRoute() {
-        generateJobID = nil
-        generateRoute = UUID().uuidString
-        publishGenerateRoute()
-    }
-
-    /// Tells the open screen which job to show. The link keeps the old conversation until this updates.
-    private func publishClosedJob() {
-        var next = generateReopen.state
-        if resultDismissed {
-            next.jobID = nil
-        } else if let liveID = GenerationJobService.shared.live?.jobId {
-            next.jobID = liveID
-        } else if let candidate = restoreJobID ?? generateJobID, shouldKeepGenerateJob(candidate) {
-            next.jobID = candidate
-        } else {
-            next.jobID = nil
-        }
-        generateReopen.state = next
-    }
-
-    private func publishGenerateRoute() {
-        generateReopen.state = GenerateReopenState(jobID: generateJobID, token: generateRoute)
-    }
-
-    private func shouldKeepGenerateJob(_ jobID: UUID) -> Bool {
-        guard let record = GenerationJobService.shared.record(jobID: jobID) else { return false }
-        if record.isOpen { return true }
-        guard let job = record.job else { return false }
-        return GeneratedMetricAdapter.metric(from: job) != nil
-    }
-
-    /// `.always` stays pinned on pushed screens, so drop it while a catalog page is open.
-    private var catalogDetailIsOpen: Bool {
-        showGenerate || showAddMenu || showImportMenu
-    }
 
     private var trimmedSearch: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -405,21 +256,14 @@ struct GalleryView: View {
 
     private var isSearching: Bool { !trimmedSearch.isEmpty }
 
-    private var filteredPersonal: [Metric] {
-        let metrics = mainState.state.personalMetrics.values.sorted { $0.created > $1.created }
-        let query = trimmedSearch.lowercased()
-        guard !query.isEmpty else { return metrics }
-        return metrics.filter { metric in
-            metric.title.lowercased().contains(query)
-                || metric.measure.lowercased().contains(query)
-                || metric.description?.lowercased().contains(query) == true
-        }
+    private var catalogDetailIsOpen: Bool {
+        viewState.state.showGenerate || viewState.state.showAddMenu || viewState.state.showImportMenu
     }
 
     private var showsNoResults: Bool {
         if viewState.state.showLoading { return false }
         if isSearching {
-            return filteredPersonal.isEmpty && viewState.state.galleryItems.isEmpty
+            return viewState.state.personalItems.isEmpty && viewState.state.galleryItems.isEmpty
         }
         return catalogTab == .gallery && viewState.state.showSendRequestMetric
     }
@@ -429,146 +273,150 @@ struct GalleryView: View {
         return BalanceLabel.freeCaption(balance: account.balance, paid: account.paid)
     }
 
-    private func actionLabel(icon: Image, title: String) -> some View {
-        HStack(spacing: 12) {
-            icon
-                .font(.system(size: Constants.createNewIcon, weight: .thin))
-                .frame(width: Constants.createNewIcon, height: Constants.createNewIcon)
-            Text(title).font(Constants.itemTitleFont)
-        }
-    }
-
-    @ViewBuilder
-    private var personalRows: some View {
-        if filteredPersonal.isEmpty && !isSearching && catalogTab == .personal {
-            personalEmptyState
-                .listRowSeparator(.hidden)
-                .galleryListRowSurface()
-        } else if isSearching && !filteredPersonal.isEmpty {
-            Section {
-                ForEach(filteredPersonal, id: \.id) { metric in
-                    personalRow(metric)
-                }
-            } header: {
-                Text(AnyMetricsStrings.Catalog.personal).font(Constants.sectionFont)
-            }
-        } else if !filteredPersonal.isEmpty {
-            ForEach(filteredPersonal, id: \.id) { metric in
-                personalRow(metric)
-            }
-        }
-    }
-
-    private var personalEmptyState: some View {
-        VStack(spacing: Constants.emptySpacing) {
-            Image(systemName: "square.stack.3d.up")
-                .font(.system(size: Constants.emptyIconSize, weight: .light))
-                .accessibilityHidden(true)
-            Text(AnyMetricsStrings.Catalog.empty)
-                .font(Constants.emptyFont)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundColor(AnyMetricsAsset.Assets.secondaryText.swiftUIColor)
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.horizontal, Constants.emptyHorizontalPadding)
-        .padding(.vertical, Constants.emptyVerticalPadding)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("catalog.personal.empty")
-    }
-
-    private func personalRow(_ metric: Metric) -> some View {
-        ItemView(
-            metric: metric,
-            addMetric: { picked in
-                saveMetric(picked, source: AnalyticsEvents.Source.custom)
-            },
-            removeMetric: { uuid in
-                mainState.trigger(.removeMetric(uuid))
-            },
-            alreadyAdded: !isPicker && mainState.state.metrics[metric.id] != nil
+    private var generateOpenBinding: Binding<Bool> {
+        Binding(
+            get: { viewState.state.showGenerate },
+            set: { viewState.trigger(.setGenerateOpen($0)) }
         )
-        .buttonStyle(PlainButtonStyle())
-        .listRowSeparator(.hidden)
-        .galleryListRowSurface()
-        .galleryMetricRowSpacing()
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if !isPicker {
-                Button(role: .destructive) {
-                    personalPendingDelete = metric
-                } label: {
-                    Text(AnyMetricsStrings.Catalog.delete)
+    }
+
+    private var addMenuBinding: Binding<Bool> {
+        Binding(
+            get: { viewState.state.showAddMenu },
+            set: { viewState.trigger(.setAddMenuOpen($0)) }
+        )
+    }
+
+    private var importMenuBinding: Binding<Bool> {
+        Binding(
+            get: { viewState.state.showImportMenu },
+            set: { viewState.trigger(.setImportMenuOpen($0)) }
+        )
+    }
+
+    private var signInBinding: Binding<Bool> {
+        Binding(
+            get: { viewState.state.showSignIn },
+            set: { open in
+                guard !open else { return }
+                finishSignIn()
+            }
+        )
+    }
+
+    private var topUpBinding: Binding<Bool> {
+        Binding(
+            get: { viewState.state.showTopUp },
+            set: { open in
+                if !open {
+                    viewState.trigger(.closeTopUp)
                 }
             }
+        )
+    }
+
+    private var errorAlertBinding: Binding<Bool> {
+        Binding(
+            get: { viewState.state.errorMessage != nil },
+            set: { if !$0 { viewState.trigger(.clearError) } }
+        )
+    }
+
+    private var deleteAlertBinding: Binding<Bool> {
+        Binding(
+            get: { viewState.state.personalPendingDelete != nil },
+            set: { if !$0 { viewState.trigger(.cancelDeletePersonal) } }
+        )
+    }
+
+    private func onAppearGallery() {
+        viewState.trigger(.onAppear(isPicker: isPicker))
+        triggerCatalogSearch()
+        generateCoordinator.adoptIfNeeded(screenOpen: viewState.state.showGenerate)
+    }
+
+    private func triggerCatalogSearch() {
+        viewState.trigger(
+            .search(
+                trimmedSearch,
+                personal: Array(mainState.state.personalMetrics.values)
+            )
+        )
+    }
+
+    private func finishSignIn() {
+        let signedIn = session.isSignedIn
+        let isPro = session.account?.subscription.pro == true
+        viewState.trigger(.signInDismissed(isSignedIn: signedIn, isPro: isPro))
+        if !signedIn, !catalogDetailIsOpen {
+            allowDismissed = true
         }
     }
 
-    @ViewBuilder
-    private var galleryRows: some View {
-        if !showsNoResults {
-            ForEach(viewState.state.galleryItems, id: \.self) { group in
-                Section {
-                    ForEach(group.metrics, id: \.self) { metric in
-                        ItemView(
-                            metric: metric,
-                            addMetric: { picked in
-                                saveMetric(
-                                    picked,
-                                    source: AnalyticsEvents.Source.gallery,
-                                    galleryGroup: group.name
-                                )
-                            },
-                            removeMetric: { uuid in
-                                mainState.trigger(.removeMetric(uuid))
-                            },
-                            alreadyAdded: !isPicker && mainState.state.metrics[metric.id] != nil
-                        )
-                        .buttonStyle(PlainButtonStyle())
-                        .listRowSeparator(.hidden)
-                        .galleryListRowSurface()
-                        .galleryMetricRowSpacing()
-                    }
-                } header: {
-                    Text(group.name).font(Constants.sectionFont)
-                }
-                .galleryListRowSurface()
-            }
-        }
-    }
-
-    private func presentGalleryMail() {
-        if MFMailComposeViewController.canSendMail() {
-            showEmailForm = true
+    private func handleGenerateOpenChange(_ shown: Bool) {
+        if shown, !session.isSignedIn {
+            viewState.trigger(.setGenerateOpen(false))
+            allowDismissed = false
+            viewState.trigger(.tapGenerate)
             return
         }
-        if let url = URL(string: "mailto:\(AppConfig.emailForReport)") {
-            UIApplication.shared.open(url)
+        if !shown, viewState.state.showSignIn {
+            return
+        }
+        allowDismissed = !shown
+        guard !shown else { return }
+        generateCoordinator.publishClosedJob()
+        Task { @MainActor in
+            guard !viewState.state.showGenerate else { return }
+            generateCoordinator.sync(liveJobID: GenerationJobService.shared.live?.jobId)
         }
     }
 
-    private func addCustomMetric(_ metric: Metric) {
-        showAddMenu = false
-        saveMetric(
-            metric,
-            source: AnalyticsEvents.Source.custom,
-            dismissGallery: true,
-            storeInPersonal: true
-        )
+    private func handleAddMenuChange(_ shown: Bool) {
+        if shown {
+            formSession.begin()
+        } else {
+            formSession.abandonIfNeeded()
+        }
     }
 
-    private func saveMetric(
+    private func handleNotification(_ notification: VNotification) {
+        switch notification {
+        case .error(let message):
+            if !message.isEmpty {
+                // Also mirrored into state by interactor for the alert binding.
+                _ = message
+            }
+        case .metricReady(let metric, let source, let galleryGroup, let storeInPersonal, let dismissGallery, let isPicker):
+            applyMetricReady(
+                metric,
+                source: source,
+                galleryGroup: galleryGroup,
+                storeInPersonal: storeInPersonal,
+                dismissGallery: dismissGallery,
+                isPicker: isPicker
+            )
+        case .deletePersonalMetric(let id):
+            mainState.trigger(.deletePersonalMetric(id))
+        case .removeFromDashboard(let id):
+            mainState.trigger(.removeMetric(id))
+        case .migratePersonalCatalog:
+            mainState.trigger(.migratePersonalCatalog)
+        case .reloadGallery:
+            viewState.trigger(.onAppear(isPicker: isPicker))
+            triggerCatalogSearch()
+        }
+    }
+
+    private func applyMetricReady(
         _ metric: Metric,
         source: String,
-        galleryGroup: String? = nil,
-        dismissGallery: Bool = false,
-        storeInPersonal: Bool = false
+        galleryGroup: String?,
+        storeInPersonal: Bool,
+        dismissGallery: Bool,
+        isPicker: Bool
     ) {
-        var metric = metric
-        if source == AnalyticsEvents.Source.gallery {
-            metric = StarterMetric.applyingCollectionGradient(to: metric)
-        }
-        ImpactHelper.success()
-        if let onPickMetric {
+        if isPicker, let onPickMetric {
             onPickMetric(metric)
             presentationMode.wrappedValue.dismiss()
             return
@@ -597,57 +445,14 @@ struct GalleryView: View {
         }
     }
 
-}
-
-private extension View {
-    @ViewBuilder
-    func galleryActionRow() -> some View {
-        self
-            .tint(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-            .listRowSeparator(.hidden)
-            .galleryListRowSurface()
-    }
-
-    @ViewBuilder
-    func galleryListRowSurface() -> some View {
-        if #available(iOS 26.0, *) {
-            listRowBackground(Color.clear)
-        } else {
-            self
+    private func presentGalleryMail() {
+        if MFMailComposeViewController.canSendMail() {
+            showEmailForm = true
+            return
         }
-    }
-
-    @ViewBuilder
-    func galleryMetricRowSpacing() -> some View {
-        if #available(iOS 26.0, *) {
-            listRowInsets(.vertical, GalleryView.Constants.itemRowSpacing)
-        } else {
-            self
+        if let url = URL(string: "mailto:\(AppConfig.emailForReport)") {
+            UIApplication.shared.open(url)
         }
-    }
-}
-
-private struct GenerateAIAnimation: View {
-    private static let ink = Color(white: 0.17083333)
-
-    var body: some View {
-        RobotFaceView(size: 16, kind: .widget, ink: Self.ink)
-            .frame(width: 16, height: 28)
-    }
-}
-
-private struct GenerateAIBorder: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(.bottom, 16)
-            .listRowBackground(plate)
-    }
-
-    private var plate: some View {
-        AIGradientBorder(cornerRadius: GalleryView.Constants.itemCorner)
-            .padding(.horizontal, 4)
-            .padding(.top, 2)
-            .padding(.bottom, 16)
     }
 }
 
@@ -655,8 +460,8 @@ private struct GenerateAIBorder: ViewModifier {
 struct Previews_GalleryView_Previews: PreviewProvider {
     static var previews: some View {
         GalleryView(allowDismissed: .constant(true))
-        .preferredColorScheme(.light)
-        .environmentObject(ViewState(MainView.Interactor()))
+            .preferredColorScheme(.light)
+            .environmentObject(ViewState(MainView.Interactor()))
     }
 }
 #endif

@@ -187,6 +187,8 @@ struct MetricExportOptionsView: View {
 struct MetricRequestNotice: View {
     let includesRequest: Bool
     var showsBackground = true
+    var warningText: String = AnyMetricsStrings.Metric.Export.requestWarning
+    var safeText: String = AnyMetricsStrings.Metric.Export.requestSafe
 
     private var textColor: Color { AnyMetricsAsset.Assets.baseText.swiftUIColor }
     private var secondaryColor: Color { AnyMetricsAsset.Assets.secondaryText.swiftUIColor }
@@ -198,13 +200,13 @@ struct MetricRequestNotice: View {
             row(
                 icon: "exclamationmark.triangle.fill",
                 tint: warningColor,
-                text: AnyMetricsStrings.Metric.Export.requestWarning,
+                text: warningText,
                 isVisible: includesRequest
             )
             row(
                 icon: "checkmark.circle.fill",
                 tint: secondaryColor,
-                text: AnyMetricsStrings.Metric.Export.requestSafe,
+                text: safeText,
                 isVisible: !includesRequest
             )
         }

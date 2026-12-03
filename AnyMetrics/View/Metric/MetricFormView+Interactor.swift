@@ -47,6 +47,8 @@ extension MetricFormView {
                 state.author = metric.author
                 state.description = metric.description
                 state.website = metric.website
+                state.schemaVersion = metric.schemaVersion
+                state.pipeline = metric.pipeline
                 self.initialState = state
             } else {
                 let state = VState(id: UUID(), isNew: true)
@@ -141,6 +143,8 @@ extension MetricFormView {
                         state.author = metric.author
                         state.description = metric.description
                         state.website = metric.website
+                        state.schemaVersion = metric.schemaVersion
+                        state.pipeline = metric.pipeline
                         state.widgetDesign = metric.widgetDesign ?? .default
                         state.widgetAppearance = metric.copyingWidgetFiles(to: state.id)
                             ?? .preset(metric.widgetDesign ?? .default)
@@ -211,6 +215,10 @@ extension TypeMetric {
         case .json: return AnyMetricsStrings.Addmetric.Field.typeMetricJson
         case .web: return AnyMetricsStrings.Addmetric.Field.typeMetricWeb
         case .checkStatus: return AnyMetricsStrings.Addmetric.Field.typeMetricCheckstatus
+        case .csv: return "CSV"
+        case .rss: return "RSS"
+        case .atom: return "Atom"
+        case .xml: return "XML"
         }
     }
 }

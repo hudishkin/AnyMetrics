@@ -44,6 +44,39 @@ final class APIClientTests: XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
     }
 
+    func testGallerySendsOptionalBearerAndDecodesLockedProCards() async throws {
+        let body = """
+        {"pro":{"name":"Pro","tags":"pro,premium","lock":true,"metrics":[
+          {"id":"2199d6b2-9bbf-573a-9fca-8c0d01ce4f5b","title":"App Store Rating","measure":"Average rating",
+           "type":"json","pro":true,"lock":true}
+        ]},"groups":[{"name":"Popular","tags":"featured","metrics":[
+          {"id":"80d9fc21-3e2d-41b6-93ec-0d5474cb0758","title":"Stars","measure":"GitHub","type":"json",
+           "request":{"url":"https://example.com/stars","method":"GET"}},
+          {"id":"11a0b2c3-4d5e-4f60-a7b8-c9d0e1f20314","title":"Pro Stars","measure":"GitHub","type":"json",
+           "pro":true,"lock":true}
+        ]}]}
+        """
+        transport.responses = [.success((200, apiJSON(body)))]
+
+        let gallery = try await client.gallery()
+
+        XCTAssertEqual(gallery.pro?.name, "Pro")
+        XCTAssertEqual(gallery.pro?.metrics.count, 1)
+        XCTAssertTrue(gallery.pro?.metrics[0].lock == true)
+        XCTAssertNil(gallery.pro?.metrics[0].request)
+        XCTAssertEqual(gallery.groups.count, 1)
+        XCTAssertEqual(gallery.groups[0].metrics.count, 2)
+        XCTAssertEqual(gallery.groups[0].metrics[0].title, "Stars")
+        XCTAssertNotNil(gallery.groups[0].metrics[0].request)
+        XCTAssertTrue(gallery.groups[0].metrics[1].pro)
+        XCTAssertTrue(gallery.groups[0].metrics[1].lock)
+        XCTAssertNil(gallery.groups[0].metrics[1].request)
+        XCTAssertEqual(gallery.sections.map(\.name), ["Pro", "Popular"])
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(request.url?.path, "/v1/gallery")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer session-token")
+    }
+
     func testAppleSignInOmitsEmptyFieldsAndDoesNotSendTheStoredToken() async throws {
         transport.responses = [.success((200, apiJSON(apiSessionJSON)))]
 
@@ -56,6 +89,8 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(session.user.email, "ada@privaterelay.appleid.com")
         XCTAssertEqual(session.balance, 0)
         XCTAssertFalse(session.paid)
+        XCTAssertEqual(session.subscription, BuilderAPI.Subscription.none)
+        XCTAssertFalse(session.subscription.pro)
         let request = try XCTUnwrap(transport.requests.first)
         XCTAssertEqual(request.url?.path, "/v1/auth/apple")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
@@ -85,6 +120,44 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(body["prompt"] as? String, "Star count")
         XCTAssertEqual(body["locale"] as? String, "ru-RU")
         XCTAssertNil(body["sourceUrl"])
+        XCTAssertNil(body["sourceMetric"])
+    }
+
+    func testGenerateEncodesSourceMetricWithoutHeaders() async throws {
+        let job = #"{"jobId":"80d9fc21-3e2d-41b6-93ec-0d5474cb0758","status":"queued"}"#
+        transport.responses = [.success((202, apiJSON(job)))]
+
+        let accepted = try await client.generate(
+            BuilderAPI.GenerateRequest(
+                prompt: "Show forks instead of stars",
+                locale: "en-US",
+                sourceMetric: BuilderAPI.MetricInput(
+                    title: "Stars",
+                    measure: "Stars",
+                    type: .json,
+                    request: BuilderAPI.MetricRequestInput(
+                        url: "https://api.github.com/repos/hudishkin/AnyMetrics",
+                        method: "GET"
+                    ),
+                    rules: BuilderAPI.RulesInput(type: .none, parseRules: "stargazers_count")
+                )
+            ),
+            idempotencyKey: "update-metric"
+        )
+
+        XCTAssertEqual(accepted.status, .queued)
+        let body = apiObject(try XCTUnwrap(transport.requests.first?.httpBody))
+        XCTAssertNil(body["sourceUrl"])
+        let metric = try XCTUnwrap(body["sourceMetric"] as? [String: Any])
+        XCTAssertEqual(metric["title"] as? String, "Stars")
+        XCTAssertEqual(metric["measure"] as? String, "Stars")
+        XCTAssertEqual(metric["type"] as? String, "json")
+        let request = try XCTUnwrap(metric["request"] as? [String: Any])
+        XCTAssertEqual(request["url"] as? String, "https://api.github.com/repos/hudishkin/AnyMetrics")
+        XCTAssertEqual(request["method"] as? String, "GET")
+        XCTAssertNil(request["headers"])
+        let rules = try XCTUnwrap(metric["rules"] as? [String: Any])
+        XCTAssertEqual(rules["parseRules"] as? String, "stargazers_count")
     }
 
     func testMissingSessionDoesNotHitTheNetwork() async {
@@ -176,8 +249,14 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(question.status, .needsInput)
         XCTAssertEqual(question.question?.options, ["Stars", "Forks"])
         XCTAssertEqual(question.question?.allowsFreeText, true)
+        XCTAssertEqual(question.question?.optionPreviews?.count, 2)
+        XCTAssertEqual(question.question?.preview(for: "Stars")?.url, "https://api.github.com/repos/hudishkin/AnyMetrics")
+        XCTAssertEqual(question.question?.preview(for: "Stars")?.snippet, "stargazers_count")
+        XCTAssertEqual(question.question?.preview(for: "Forks")?.url, "https://api.github.com/repos/hudishkin/AnyMetrics")
+        XCTAssertNil(question.question?.preview(for: "Missing"))
         XCTAssertEqual(question.dialog.count, 1)
         XCTAssertEqual(question.dialog[0].question.text, "Stars or forks?")
+        XCTAssertEqual(question.dialog[0].question.optionPreviews?.count, 2)
         XCTAssertNil(question.dialog[0].answer)
         XCTAssertNil(question.dialog[0].answeredAt)
 
@@ -189,6 +268,7 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(failed.draft?.metric.rules.parseRules, "main.temp")
         XCTAssertEqual(failed.dialog.count, 1)
         XCTAssertEqual(failed.dialog[0].question.text, "Which repository?")
+        XCTAssertEqual(failed.dialog[0].question.options, [])
         XCTAssertEqual(failed.dialog[0].answer, "hudishkin/AnyMetrics")
         let answered = ISO8601DateFormatter()
         answered.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -318,10 +398,42 @@ let needsInputJSON = """
   "status": "needs_input",
   "prompt": "Stars or forks of hudishkin/AnyMetrics",
   "createdAt": "2026-11-08T12:00:00.000Z",
-  "question": { "text": "Stars or forks?", "options": ["Stars", "Forks"], "allowsFreeText": true },
+  "question": {
+    "text": "Stars or forks?",
+    "options": ["Stars", "Forks"],
+    "allowsFreeText": true,
+    "optionPreviews": [
+      {
+        "option": "Stars",
+        "url": "https://api.github.com/repos/hudishkin/AnyMetrics",
+        "snippet": "stargazers_count"
+      },
+      {
+        "option": "Forks",
+        "url": "https://api.github.com/repos/hudishkin/AnyMetrics",
+        "snippet": "forks_count"
+      }
+    ]
+  },
   "dialog": [
     {
-      "question": { "text": "Stars or forks?", "options": ["Stars", "Forks"], "allowsFreeText": true },
+      "question": {
+        "text": "Stars or forks?",
+        "options": ["Stars", "Forks"],
+        "allowsFreeText": true,
+        "optionPreviews": [
+          {
+            "option": "Stars",
+            "url": "https://api.github.com/repos/hudishkin/AnyMetrics",
+            "snippet": "stargazers_count"
+          },
+          {
+            "option": "Forks",
+            "url": "https://api.github.com/repos/hudishkin/AnyMetrics",
+            "snippet": "forks_count"
+          }
+        ]
+      },
       "askedAt": "2026-11-08T12:01:30.000Z"
     }
   ]
@@ -340,7 +452,7 @@ private let authRequiredJSON = """
   },
   "dialog": [
     {
-      "question": { "text": "Which repository?", "allowsFreeText": true },
+      "question": { "text": "Which repository?", "options": [], "allowsFreeText": true },
       "askedAt": "2026-11-08T12:00:20.000Z",
       "answer": "hudishkin/AnyMetrics",
       "answeredAt": "2026-11-08T12:01:05.000Z"

@@ -79,9 +79,9 @@ struct SpeechBubble<Content: View>: View {
     var maxWidth: CGFloat
     var content: Content
 
-    private let cornerRadius: CGFloat = 24
-    private let tailWidth: CGFloat = 42
-    private let tailHeight: CGFloat = 11
+    private let cornerRadius: CGFloat = 28
+    private let tailWidth: CGFloat = 16
+    private let tailHeight: CGFloat = 8
     /// Insets of the content inside the bubble body. The tail sits outside this box.
     private let contentPadding = EdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18)
 
@@ -115,23 +115,17 @@ struct SpeechBubble<Content: View>: View {
         SpeechBubbleShape(
             cornerRadius: cornerRadius,
             tailWidth: tailWidth,
-            tailHeight: tailReach,
+            tailHeight: tailHeight,
             side: side
         )
     }
 
-    /// How far the tail sticks out. Side tails are longer so a short bubble still reads as a tail, not a sliver.
-    private var tailReach: CGFloat {
-        side == .left || side == .right ? 14 : tailHeight
-    }
-
-    /// Extra space the tail occupies outside the padded body, so the tip never eats the content inset.
     private var tailInsets: EdgeInsets {
         EdgeInsets(
-            top: side.tailOnTop ? tailReach : 0,
-            leading: side == .left ? tailReach : 0,
-            bottom: side.tailOnBottom ? tailReach : 0,
-            trailing: side == .right ? tailReach : 0
+            top: side.tailOnTop ? tailHeight : 0,
+            leading: side == .left ? tailHeight : 0,
+            bottom: side.tailOnBottom ? tailHeight : 0,
+            trailing: side == .right ? tailHeight : 0
         )
     }
 }
@@ -192,9 +186,15 @@ private struct SpeechBubbleShape: Shape {
     var side: SpeechBubbleSide
 
     func path(in rect: CGRect) -> Path {
-        let tail = min(tailHeight, min(rect.width, rect.height) / 3)
+        let tail = min(tailHeight, min(rect.width, rect.height) / 4)
+        return roundedRectPath(in: rect, tail: tail)
+    }
+
+    /// Straight rounded rectangle. One edge carries a short symmetric tail.
+    private func roundedRectPath(in rect: CGRect, tail: CGFloat) -> Path {
         let body = bodyRect(in: rect, tail: tail)
         let radius = resolvedRadius(body: body)
+        let handle = radius * 0.55
 
         var path = Path()
         path.move(to: CGPoint(x: body.minX + radius, y: body.minY))
@@ -206,12 +206,10 @@ private struct SpeechBubbleShape: Shape {
             hasTail: side.tailOnTop,
             tail: tail
         )
-        path.addArc(
-            center: CGPoint(x: body.maxX - radius, y: body.minY + radius),
-            radius: radius,
-            startAngle: .degrees(-90),
-            endAngle: .degrees(0),
-            clockwise: false
+        path.addCurve(
+            to: CGPoint(x: body.maxX, y: body.minY + radius),
+            control1: CGPoint(x: body.maxX - radius + handle, y: body.minY),
+            control2: CGPoint(x: body.maxX, y: body.minY + radius - handle)
         )
         addEdge(
             to: &path,
@@ -221,12 +219,10 @@ private struct SpeechBubbleShape: Shape {
             hasTail: side == .right,
             tail: tail
         )
-        path.addArc(
-            center: CGPoint(x: body.maxX - radius, y: body.maxY - radius),
-            radius: radius,
-            startAngle: .degrees(0),
-            endAngle: .degrees(90),
-            clockwise: false
+        path.addCurve(
+            to: CGPoint(x: body.maxX - radius, y: body.maxY),
+            control1: CGPoint(x: body.maxX, y: body.maxY - radius + handle),
+            control2: CGPoint(x: body.maxX - radius + handle, y: body.maxY)
         )
         addEdge(
             to: &path,
@@ -236,12 +232,10 @@ private struct SpeechBubbleShape: Shape {
             hasTail: side.tailOnBottom,
             tail: tail
         )
-        path.addArc(
-            center: CGPoint(x: body.minX + radius, y: body.maxY - radius),
-            radius: radius,
-            startAngle: .degrees(90),
-            endAngle: .degrees(180),
-            clockwise: false
+        path.addCurve(
+            to: CGPoint(x: body.minX, y: body.maxY - radius),
+            control1: CGPoint(x: body.minX + radius - handle, y: body.maxY),
+            control2: CGPoint(x: body.minX, y: body.maxY - radius + handle)
         )
         addEdge(
             to: &path,
@@ -251,12 +245,10 @@ private struct SpeechBubbleShape: Shape {
             hasTail: side == .left,
             tail: tail
         )
-        path.addArc(
-            center: CGPoint(x: body.minX + radius, y: body.minY + radius),
-            radius: radius,
-            startAngle: .degrees(180),
-            endAngle: .degrees(270),
-            clockwise: false
+        path.addCurve(
+            to: CGPoint(x: body.minX + radius, y: body.minY),
+            control1: CGPoint(x: body.minX, y: body.minY + radius - handle),
+            control2: CGPoint(x: body.minX + radius - handle, y: body.minY)
         )
         path.closeSubpath()
         return path
@@ -282,8 +274,6 @@ private struct SpeechBubbleShape: Shape {
         let width = min(preferredTailBase, length * 0.92)
         let half = width * 0.5
         let anchor = min(max(length * tailFraction, half), length - half)
-        let mirrored = side == .bottomLeading
-        let symmetric = side == .topCenter || side == .bottomCenter || side == .left || side == .right
 
         func point(_ distance: CGFloat, _ out: CGFloat) -> CGPoint {
             CGPoint(
@@ -292,75 +282,49 @@ private struct SpeechBubbleShape: Shape {
             )
         }
 
-        let tailStart = point(anchor - width * 0.5, 0)
-        let tailEnd = point(anchor + width * 0.5, 0)
+        let tailStart = point(anchor - half, 0)
+        let tailEnd = point(anchor + half, 0)
+        // Foot is the visible junction: the rise starts at the base, and the
+        // tip sits on the same center. The side handle follows the cap tangent.
+        let shoulder = half * 0.28
+        let shoulderOut = tail * 0.62
+        let tipPull = tail * 1.38
+        let flare = shoulder * 0.55
+        let rise = (tipPull - shoulderOut) * 0.55
         path.addLine(to: tailStart)
-        if symmetric {
-            path.addCurve(
-                to: point(anchor - width * 0.08, tail * 0.7),
-                control1: point(anchor - width * 0.22, 0),
-                control2: point(anchor - width * 0.14, tail * 0.42)
-            )
-            path.addQuadCurve(
-                to: point(anchor + width * 0.08, tail * 0.7),
-                control: point(anchor, tail)
-            )
-            path.addCurve(
-                to: tailEnd,
-                control1: point(anchor + width * 0.14, tail * 0.42),
-                control2: point(anchor + width * 0.22, 0)
-            )
-        } else if mirrored {
-            path.addCurve(
-                to: point(anchor + width * 0.06, tail * 0.68),
-                control1: point(anchor - width * 0.22, 0),
-                control2: point(anchor + width * 0.02, tail * 0.4)
-            )
-            path.addQuadCurve(
-                to: point(anchor + width * 0.26, tail * 0.62),
-                control: point(anchor + width * 0.18, tail)
-            )
-            path.addCurve(
-                to: tailEnd,
-                control1: point(anchor + width * 0.30, tail * 0.35),
-                control2: point(anchor + width * 0.22, 0)
-            )
-        } else {
-            path.addCurve(
-                to: point(anchor - width * 0.26, tail * 0.62),
-                control1: point(anchor - width * 0.22, 0),
-                control2: point(anchor - width * 0.30, tail * 0.35)
-            )
-            path.addQuadCurve(
-                to: point(anchor - width * 0.06, tail * 0.68),
-                control: point(anchor - width * 0.18, tail)
-            )
-            path.addCurve(
-                to: tailEnd,
-                control1: point(anchor - width * 0.02, tail * 0.4),
-                control2: point(anchor + width * 0.22, 0)
-            )
-        }
+        path.addCurve(
+            to: point(anchor - shoulder, shoulderOut),
+            control1: point(anchor - half * 0.82, 0),
+            control2: point(anchor - shoulder - flare, shoulderOut - rise)
+        )
+        path.addQuadCurve(
+            to: point(anchor + shoulder, shoulderOut),
+            control: point(anchor, tipPull)
+        )
+        path.addCurve(
+            to: tailEnd,
+            control1: point(anchor + shoulder + flare, shoulderOut - rise),
+            control2: point(anchor + half * 0.82, 0)
+        )
         path.addLine(to: end)
     }
 
+    /// Position of the tail along its edge. Bottom is drawn right to left, so leading sits near the end.
     private var tailFraction: CGFloat {
         switch side {
         case .bottomTrailing:
-            return 0.27
-        case .topCenter, .bottomCenter, .left, .right:
-            return 0.5
+            return 0.22
+        case .bottomLeading:
+            return 0.78
         default:
-            return 0.73
+            return 0.5
         }
     }
 
-    /// Widest the tail may be. Side edges are shorter, so their tail stays narrower than the top one.
     private var preferredTailBase: CGFloat {
-        side == .left || side == .right ? 26 : tailWidth
+        tailWidth
     }
 
-    /// Shrinks the corner when the tailed edge is short, so the tail keeps a real base instead of a hairline.
     private func resolvedRadius(body: CGRect) -> CGFloat {
         let limit = min(cornerRadius, body.width / 2, body.height / 2)
         let span = side == .left || side == .right ? body.height : body.width
@@ -381,13 +345,24 @@ private struct SpeechBubbleShape: Shape {
             return CGRect(x: rect.minX, y: rect.minY, width: rect.width - tail, height: rect.height)
         }
     }
-
 }
 
 private struct SpeechBubblePreview: View {
+    private let sampleCopy = "Я найду для тебя данные, которые ты хочешь видеть и следить за обновлениями."
+
     var body: some View {
         ScrollView {
             VStack(spacing: 36) {
+                sample("Tail top (center tip)") {
+                    SpeechBubble(side: .topCenter, role: .robot, maxWidth: 280) {
+                        bubbleText(sampleCopy)
+                    }
+                }
+                sample("Tail bottom (center tip)") {
+                    SpeechBubble(side: .bottomCenter, role: .user, maxWidth: 280) {
+                        bubbleText(sampleCopy, alignment: .leading)
+                    }
+                }
                 sample("Short, tail top") {
                     SpeechBubble(side: .topCenter, role: .robot) {
                         bubbleText("Hi")

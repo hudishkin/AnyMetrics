@@ -5,13 +5,11 @@ import VVSI
 fileprivate enum Constants {
     static let horizontalPadding: CGFloat = 24
     static let titleSubtitleSpacing: CGFloat = 10
-    static let buttonCorner: CGFloat = 30
     static let textColor = AnyMetricsAsset.Assets.baseText.swiftUIColor
     static let secondaryColor = AnyMetricsAsset.Assets.secondaryText.swiftUIColor
 
     static let fontTitle = Font.system(size: 32, weight: .bold, design: .default)
     static let fontSubtitle = Font.system(size: 17, weight: .regular, design: .default)
-    static let fontButton = Font.system(size: 17, weight: .semibold, design: .default)
     static let fontSkip = Font.system(size: 15, weight: .medium, design: .default)
 }
 
@@ -111,17 +109,12 @@ struct OnboardingView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Button(action: addWidget) {
-                Text(AnyMetricsStrings.Onboarding.addWidget)
-                    .font(Constants.fontButton)
-                    .foregroundColor(AnyMetricsAsset.Assets.addMetricTint.swiftUIColor)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-            }
-            .background(Constants.textColor)
-            .cornerRadius(Constants.buttonCorner)
-            .accessibilityIdentifier("onboarding.addWidget")
-            .disabled(hasCompleted)
+            PrimaryActionButton(
+                title: AnyMetricsStrings.Onboarding.addWidget,
+                isEnabled: !hasCompleted,
+                accessibilityIdentifier: "onboarding.addWidget",
+                action: addWidget
+            )
 
             Button {
                 showGallery = true

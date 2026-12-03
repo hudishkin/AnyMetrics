@@ -68,6 +68,8 @@ extension MainView {
                 }
             case .onAppear:
                 migratePersonalCatalogIfNeeded(updater: updater)
+                // Cached dashboard values must appear in history before the next refresh finishes.
+                metricStore.seedHistoryFromLibrary()
                 fallthrough
             case .refreshAllMetrics, .syncMetrics:
                 Task { @MainActor in
@@ -132,6 +134,7 @@ extension MainView {
                 } else {
                     WidgetBackgroundStore.shared.deleteAll(for: id)
                     MetricResultImageStore.shared.deleteAll(for: id)
+                    metricStore.history.remove(id: id)
                 }
                 AnalyticsEvents.metricDeleted(isStarter: isStarter)
                 AnalyticsEvents.syncLibrary(metricStore.metrics)
@@ -182,6 +185,10 @@ extension MainView {
         ) {
             let isNewToDashboard = metricStore.metrics[metric.id] == nil
             let isFirstSave = isNewToDashboard && personalMetricStore.metrics[metric.id] == nil
+            if let existing = metricStore.metrics[metric.id],
+               MetricHistoryStore.shouldReset(existing: existing, incoming: metric) {
+                metricStore.history.remove(id: metric.id)
+            }
             if rememberInPersonal || personalMetricStore.metrics[metric.id] != nil {
                 personalMetricStore.addMetric(metric: metric)
             }

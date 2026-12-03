@@ -4,6 +4,7 @@ import AnyMetricsShared
 struct MetricContentView: View {
 
     var metric: Metric
+    var resultImageURL: URL? = nil
 
     var body: some View {
         MetricWidgetDesignView(
@@ -18,7 +19,8 @@ struct MetricContentView: View {
                 emptyLabel: Constants.emptyLabel,
                 errorLabel: Constants.errorLabel
             ),
-            useGlassEffect: metric.resolvedAppearance.small.background.usesGlassEffect
+            useGlassEffect: metric.resolvedAppearance.small.background.usesGlassEffect,
+            resultImageURL: resultImageURL
         )
     }
 }

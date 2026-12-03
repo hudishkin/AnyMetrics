@@ -32,7 +32,7 @@ struct MetricShareOptionsView: View {
     @State
     private var shareKind: MetricShareKind = .image
     @State
-    private var includeRequest = true
+    private var includeHeaders = true
     @State
     private var isSharing = false
     @State
@@ -40,16 +40,17 @@ struct MetricShareOptionsView: View {
     @State
     private var errorMessage: String?
     @State
-    private var didCopyLink = false
-    @State
-    private var contentHeight: CGFloat = 0
-    @State
-    private var footerHeight: CGFloat = 0
+    private var didCopyCurl = false
     @Environment(\.dismiss)
     private var dismiss
 
-    private var lockedHeight: CGFloat {
-        contentHeight + footerHeight
+    private var canShare: Bool {
+        !isSharing && (shareKind != .curl || metric.request != nil)
+    }
+
+    private var curlCommand: String? {
+        guard let request = metric.request else { return nil }
+        return MetricShareComposer.curlCommand(for: request, includeHeaders: includeHeaders)
     }
 
     var body: some View {
@@ -57,8 +58,10 @@ struct MetricShareOptionsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Constants.sectionSpacing) {
                     header
-                    preview
                     kindPicker
+                    if shareKind != .curl {
+                        cardPreview
+                    }
                     modeDetails
                 }
                 .padding(.horizontal, Constants.horizontalPadding)
@@ -66,12 +69,6 @@ struct MetricShareOptionsView: View {
                 .padding(.bottom, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear
-                            .preference(key: ShareContentHeightKey.self, value: proxy.size.height)
-                    }
-                )
             }
             .scrollIndicators(.hidden)
 
@@ -80,26 +77,13 @@ struct MetricShareOptionsView: View {
                 .padding(.top, 8)
                 .padding(.bottom, Constants.bottomPadding)
                 .frame(maxWidth: .infinity)
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear
-                            .preference(key: ShareFooterHeightKey.self, value: proxy.size.height)
-                    }
-                )
                 .background(Color(uiColor: .systemBackground))
         }
         .background(Color(uiColor: .systemBackground))
-        .frame(height: lockedHeight > 0 ? min(lockedHeight, Self.sheetCap) : nil)
-        .onPreferenceChange(ShareContentHeightKey.self) { height in
-            guard height > 0 else { return }
-            contentHeight = max(contentHeight, height)
-        }
-        .onPreferenceChange(ShareFooterHeightKey.self) { height in
-            guard height > 0 else { return }
-            footerHeight = height
-        }
         .animation(nil, value: shareKind)
-        .modifier(ShareFittedSheetModifier(height: lockedHeight > 0 ? lockedHeight : 560))
+        .onChange(of: shareKind) { _ in didCopyCurl = false }
+        .onChange(of: includeHeaders) { _ in didCopyCurl = false }
+        .modifier(ShareFittedSheetModifier())
         .task {
             if qrImage == nil {
                 qrImage = MetricShareComposer.qrImage(
@@ -172,7 +156,7 @@ struct MetricShareOptionsView: View {
         }
     }
 
-    private var preview: some View {
+    private var cardPreview: some View {
         MetricShareCardView(metric: metric, qrImage: qrImage)
             .environment(\.colorScheme, .light)
             .frame(width: MetricShareComposer.cardSize.width, height: MetricShareComposer.cardSize.height)
@@ -189,20 +173,50 @@ struct MetricShareOptionsView: View {
             .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private var modeDetails: some View {
-        if shareKind == .file {
-            VStack(alignment: .leading, spacing: Constants.sectionSpacing) {
-                requestToggle
-                Divider()
-                MetricRequestNotice(includesRequest: includeRequest, showsBackground: false)
+    private var curlPreview: some View {
+        Group {
+            if let curlCommand {
+                Text(curlCommand)
+                    .font(.system(size: 12, weight: .regular, design: .monospaced))
+                    .foregroundColor(Constants.textColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            } else {
+                Text(AnyMetricsStrings.Metric.Share.curlMissing)
+                    .font(Constants.fontSecondary)
+                    .foregroundColor(Constants.secondaryColor)
             }
-        } else {
-            Text(AnyMetricsStrings.Metric.Share.imageOnlySubtitle)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Constants.buttonBackground)
+        .cornerRadius(Constants.cardCorner)
+    }
+
+    private var modeDetails: some View {
+        VStack(alignment: .leading, spacing: Constants.sectionSpacing) {
+            Text(infoText)
                 .font(Constants.fontSecondary)
                 .foregroundColor(Constants.secondaryColor)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+            if shareKind == .curl {
+                curlPreview
+            }
+
+            if shareKind != .image, metric.request != nil {
+                VStack(alignment: .leading, spacing: Constants.sectionSpacing) {
+                    headersToggle
+                    Divider()
+                    MetricRequestNotice(
+                        includesRequest: includeHeaders,
+                        showsBackground: false,
+                        warningText: AnyMetricsStrings.Metric.Share.headersWarning,
+                        safeText: AnyMetricsStrings.Metric.Share.headersSafe
+                    )
+                }
+            }
         }
     }
 
@@ -212,6 +226,8 @@ struct MetricShareOptionsView: View {
             return AnyMetricsStrings.Metric.Share.subtitle
         case .image:
             return AnyMetricsStrings.Metric.Share.imageOnlySubtitle
+        case .curl:
+            return AnyMetricsStrings.Metric.Share.curlSubtitle
         }
     }
 
@@ -224,6 +240,7 @@ struct MetricShareOptionsView: View {
             Picker(AnyMetricsStrings.Metric.Share.kind, selection: $shareKind) {
                 Text(AnyMetricsStrings.Metric.Share.kindImage).tag(MetricShareKind.image)
                 Text(AnyMetricsStrings.Metric.Share.kindFile).tag(MetricShareKind.file)
+                Text(AnyMetricsStrings.Metric.Share.kindCurl).tag(MetricShareKind.curl)
             }
             .pickerStyle(.segmented)
             .disabled(isSharing)
@@ -231,54 +248,56 @@ struct MetricShareOptionsView: View {
         }
     }
 
-    private var requestToggle: some View {
-        Toggle(isOn: $includeRequest) {
-            Text(AnyMetricsStrings.Metric.Export.includeRequest)
+    private var headersToggle: some View {
+        Toggle(isOn: $includeHeaders) {
+            Text(AnyMetricsStrings.Metric.Share.includeHeaders)
                 .font(Constants.fontRow)
                 .foregroundColor(Constants.textColor)
         }
         .disabled(isSharing)
-        .accessibilityIdentifier("metricShare.includeRequest")
+        .accessibilityIdentifier("metricShare.includeHeaders")
+    }
+
+    private var primaryButtonTitle: String {
+        guard shareKind == .curl else { return AnyMetricsStrings.Metric.Share.button }
+        return didCopyCurl
+            ? AnyMetricsStrings.Metric.Share.curlCopied
+            : AnyMetricsStrings.Metric.Share.copyCurl
     }
 
     private var shareButton: some View {
-        VStack(spacing: 0) {
-            Button {
-                ImpactHelper.impactButton()
+        Button {
+            ImpactHelper.impactButton()
+            if shareKind == .curl {
+                copyCurl()
+            } else {
                 share()
-            } label: {
-                Group {
-                    if isSharing {
-                        ProgressView()
-                    } else {
-                        Text(AnyMetricsStrings.Metric.Share.button)
-                            .font(Constants.fontButton)
-                            .foregroundColor(Constants.textColor)
-                    }
+            }
+        } label: {
+            Group {
+                if isSharing {
+                    ProgressView()
+                } else {
+                    Text(primaryButtonTitle)
+                        .font(Constants.fontButton)
+                        .foregroundColor(Constants.textColor)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
             }
-            .background(Constants.buttonBackground)
-            .cornerRadius(Constants.buttonCorner)
-            .disabled(isSharing)
-            .accessibilityIdentifier("metricShare.share")
-
-            Button {
-                UIPasteboard.general.string = MetricShareComposer.appStoreURL.absoluteString
-                ImpactHelper.success()
-                AnalyticsEvents.appLinkCopied()
-                didCopyLink = true
-            } label: {
-                Text(didCopyLink ? AnyMetricsStrings.Metric.Share.copied : AnyMetricsStrings.Metric.Share.copyLink)
-                    .font(Constants.fontSecondary)
-                    .foregroundColor(Constants.secondaryColor)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 12)
-            }
-            .disabled(isSharing)
-            .accessibilityIdentifier("metricShare.copyLink")
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
         }
+        .background(Constants.buttonBackground)
+        .cornerRadius(Constants.buttonCorner)
+        .disabled(!canShare)
+        .opacity(canShare ? 1 : 0.4)
+        .accessibilityIdentifier(shareKind == .curl ? "metricShare.copyCurlButton" : "metricShare.share")
+    }
+
+    private func copyCurl() {
+        guard let curlCommand else { return }
+        UIPasteboard.general.string = curlCommand
+        ImpactHelper.success()
+        didCopyCurl = true
     }
 
     private func share() {
@@ -287,8 +306,9 @@ struct MetricShareOptionsView: View {
         let metricToShare = metric
         let kind = shareKind
         let options = MetricExportOptions(
-            includeRequest: kind == .file && includeRequest,
-            includeWidgetStyle: true
+            includeRequest: kind == .file,
+            includeWidgetStyle: true,
+            includeHeaders: includeHeaders
         )
 
         Task { @MainActor in
@@ -299,7 +319,7 @@ struct MetricShareOptionsView: View {
                     kind: kind
                 )
                 isSharing = false
-                onShared(payload, includeRequest)
+                onShared(payload, includeHeaders)
             } catch {
                 isSharing = false
                 errorMessage = Self.message(for: error)
@@ -308,6 +328,9 @@ struct MetricShareOptionsView: View {
     }
 
     private static func message(for error: Error) -> String {
+        if let shareError = error as? MetricShareWriteError, case .missingRequest = shareError {
+            return AnyMetricsStrings.Metric.Share.curlMissing
+        }
         if let storeError = error as? WidgetBackgroundStoreError {
             switch storeError {
             case .imageUnavailableForExport:
@@ -317,22 +340,6 @@ struct MetricShareOptionsView: View {
             }
         }
         return AnyMetricsStrings.Metric.Share.failed
-    }
-}
-
-private struct ShareContentHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-private struct ShareFooterHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
     }
 }
 
@@ -347,12 +354,9 @@ private struct ShareInfoPopoverAdaptation: ViewModifier {
 }
 
 private struct ShareFittedSheetModifier: ViewModifier {
-    let height: CGFloat
-
     func body(content: Content) -> some View {
-        let capped = min(height, MetricShareOptionsView.sheetCap)
         let fitted = content
-            .presentationDetents([.height(capped)])
+            .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         if #available(iOS 16.4, *) {
             fitted.presentationBackground(Color(uiColor: .systemBackground))
@@ -360,10 +364,6 @@ private struct ShareFittedSheetModifier: ViewModifier {
             fitted
         }
     }
-}
-
-private extension MetricShareOptionsView {
-    static var sheetCap: CGFloat { UIScreen.main.bounds.height * 0.92 }
 }
 
 #if DEBUG

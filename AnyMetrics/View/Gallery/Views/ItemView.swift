@@ -8,14 +8,20 @@ extension GalleryView {
         var addMetric: (Metric) -> Void
         var removeMetric: (UUID) -> Void
         var alreadyAdded: Bool
+        var onLockedAdd: (() -> Void)? = nil
 
         var body: some View {
             let description = metric.description.flatMap { $0.isEmpty ? nil : $0 }
 
             return ZStack(alignment: .topTrailing) {
                 VStack(alignment: .leading, spacing: Constants.itemContentSpacing) {
-                    Text(metric.title)
-                        .font(Constants.itemTitleFont)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(metric.title)
+                            .font(Constants.itemTitleFont)
+                        if metric.pro || metric.lock {
+                            proTag
+                        }
+                    }
                     Text(metric.measure)
                         .font(Constants.itemDefaultBoldFont)
                         .foregroundColor(AnyMetricsAsset.Assets.secondaryText.swiftUIColor)
@@ -55,7 +61,11 @@ extension GalleryView {
                 } else {
 
                     Button {
-                        addMetric(metric)
+                        if metric.lock {
+                            onLockedAdd?()
+                        } else {
+                            addMetric(metric)
+                        }
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 22, weight: .thin))
@@ -71,6 +81,26 @@ extension GalleryView {
                 }
 
             }
+        }
+
+        private var proTag: some View {
+            HStack(spacing: 3) {
+                if metric.lock {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+                Text("Pro")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundColor(AnyMetricsAsset.Assets.secondaryText.swiftUIColor)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                Capsule(style: .continuous)
+                    .stroke(AnyMetricsAsset.Assets.secondaryText.swiftUIColor.opacity(0.45), lineWidth: 1)
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(metric.lock ? "Pro, locked" : "Pro")
         }
     }
 

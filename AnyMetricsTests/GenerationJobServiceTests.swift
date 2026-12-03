@@ -431,6 +431,34 @@ final class GenerationJobServiceTests: XCTestCase {
         XCTAssertEqual(jobs.first?.status, .queued)
     }
 
+    func testSyncHistoryMergesServerJobsAndKeepsLocalDetail() async throws {
+        let otherID = UUID(uuidString: "11a0b2c3-4d5e-4f60-a7b8-c9d0e1f20314")!
+        GenerationJobStore(defaults: defaults).save([
+            storedRecord(status: .completed, prompt: "Star count")
+        ], serverID: "local")
+        let list = """
+        {"jobs":[
+          {"jobId":"80d9fc21-3e2d-41b6-93ec-0d5474cb0758","status":"completed","prompt":"Star count","createdAt":"2026-11-08T12:00:00.000Z"},
+          {"jobId":"11a0b2c3-4d5e-4f60-a7b8-c9d0e1f20314","status":"failed","prompt":"погода в Москве","createdAt":"2026-11-08T11:00:00.000Z"}
+        ]}
+        """
+        transport.responses = [.success((200, apiJSON(list)))]
+
+        let synced = try await service.syncHistory()
+
+        XCTAssertEqual(transport.requests.count, 1)
+        XCTAssertEqual(transport.requests.first?.url?.path, "/v1/jobs")
+        XCTAssertEqual(Set(synced.compactMap(\.jobId)), [apiJobID, otherID])
+        XCTAssertEqual(Set(synced.map(\.prompt)), ["Star count", "погода в Москве"])
+        let byID = Dictionary(uniqueKeysWithValues: synced.compactMap { record in
+            record.jobId.map { ($0, record) }
+        })
+        XCTAssertEqual(byID[apiJobID]?.status, .completed)
+        XCTAssertEqual(byID[otherID]?.status, .failed)
+        let local = await service.record(jobID: apiJobID)
+        XCTAssertEqual(local?.idempotencyKey, "saved-key")
+    }
+
     func testPollSurvivesATransportErrorAndStopsOnNotFoundUnauthorizedOrCancelled() async throws {
         transport.responses = [
             .success((202, apiJSON(acceptedJobJSON))),

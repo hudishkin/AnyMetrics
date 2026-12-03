@@ -100,6 +100,39 @@ private struct ScannedTarget {
     let path: String
 }
 
+/// JSON string content may still contain `\"` escapes; PathBuilder scans raw text.
+private func unescapeJSONKey(_ key: String) -> String {
+    var result = ""
+    var index = key.startIndex
+    while index < key.endIndex {
+        let character = key[index]
+        if character == "\\", key.index(after: index) < key.endIndex {
+            let next = key[key.index(after: index)]
+            switch next {
+            case "\"", "\\", "/":
+                result.append(next)
+            case "n":
+                result.append("\n")
+            case "t":
+                result.append("\t")
+            case "r":
+                result.append("\r")
+            case "b":
+                result.append("\u{0008}")
+            case "f":
+                result.append("\u{000C}")
+            default:
+                result.append(next)
+            }
+            index = key.index(index, offsetBy: 2)
+            continue
+        }
+        result.append(character)
+        index = key.index(after: index)
+    }
+    return result
+}
+
 private enum JSONChar {
     static let openBrace = unichar(UInt8(ascii: "{"))
     static let closeBrace = unichar(UInt8(ascii: "}"))
@@ -185,7 +218,7 @@ private struct JSONTextScanner {
                 index += 1
             }
 
-            let childPath = path.isEmpty ? key : "\(path).\(key)"
+            let childPath = DocumentPath.append(path, segment: unescapeJSONKey(key))
             scanValue(path: childPath)
             skipWhitespace()
 
@@ -212,7 +245,7 @@ private struct JSONTextScanner {
 
         var itemIndex = 0
         while index < text.length {
-            let childPath = path.isEmpty ? String(itemIndex) : "\(path).\(itemIndex)"
+            let childPath = DocumentPath.appendIndex(path, index: itemIndex)
             scanValue(path: childPath)
             itemIndex += 1
             skipWhitespace()

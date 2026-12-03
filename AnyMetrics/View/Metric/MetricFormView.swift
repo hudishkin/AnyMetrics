@@ -89,37 +89,25 @@ struct MetricFormView: View {
                             DisplayView(allowDismissed: $allowDismissed, action: action)
                                 .environmentObject(viewState)
                                 .environmentObject(requestViewState)
-                        case .json, .web:
+                        case .json, .web, .csv, .rss, .atom, .xml:
                             MetricResponseView(allowDismissed: $allowDismissed, action: action)
                                 .environmentObject(viewState)
                                 .environmentObject(requestViewState)
                         }
                     }
                 } label: {
-                    Button(action: {
+                    PrimaryActionButton(
+                        title: AnyMetricsStrings.Addmetric.Button.next,
+                        isEnabled: enableNextButton()
+                    ) {
                         showNext = true
                         let step = goesToDisplay ? AnalyticsEvents.FormStep.display : AnalyticsEvents.FormStep.value
                         formSession.advance(to: step)
-                    }, label: {
-                        Spacer()
-                        Text(AnyMetricsStrings.Addmetric.Button.next)
-                            .font(Constants.mainButtonFont).padding()
-                        Spacer()
-                    })
-                    .frame(maxWidth: .infinity)
-                    .foregroundColor(Constants.buttonTextColor)
-                    .background(Constants.buttonBackground)
-                    .cornerRadius(Constants.mainButtonCorner)
-                    .disabled(!enableNextButton())
-                    .opacity(opacityButton())
+                    }
                 }
             })
             .padding()
         }
-    }
-
-    func opacityButton() -> CGFloat {
-        enableNextButton() ? Constants.opacityEnable : Constants.opacityDisable
     }
 
     func enableNextButton() -> Bool {

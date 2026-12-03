@@ -23,7 +23,14 @@ enum ImpactHelper {
         lightGenerator.impactOccurred()
     }
 
+    /// Tick while a finger moves across discrete values, such as chart days.
+    static func selection() {
+        selectionGenerator.prepare()
+        selectionGenerator.selectionChanged()
+    }
+
     private static let softGenerator = UIImpactFeedbackGenerator(style: .soft)
     private static let lightGenerator = UIImpactFeedbackGenerator(style: .light)
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
     private static let notificationGenerator = UINotificationFeedbackGenerator()
 }
