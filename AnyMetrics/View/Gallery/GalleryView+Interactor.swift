@@ -24,6 +24,7 @@ extension GalleryView {
         private var searchTask: Task<Void, Never>?
         private var lastQuery = ""
         private var lastPersonal: [Metric] = []
+        private var didLogOpen = false
 
         private static let searchDebounceNanos: UInt64 = 150_000_000
 
@@ -34,10 +35,144 @@ extension GalleryView {
             _ updater: @escaping StateUpdater<S>
         ) {
             switch action {
-            case .onAppear:
+            case .onAppear(let isPicker):
+                if !didLogOpen {
+                    didLogOpen = true
+                    AnalyticsEvents.galleryOpened(
+                        entry: isPicker
+                            ? AnalyticsEvents.GalleryEntry.onboarding
+                            : AnalyticsEvents.GalleryEntry.main
+                    )
+                }
+                notifications.send(.migratePersonalCatalog)
                 load(updater: updater)
+
             case .search(let text, let personal):
                 search(text: text, personal: personal, updater: updater)
+
+            case .tapGenerate:
+                Task { @MainActor in
+                    await updater {
+                        if AuthSession.shared.isSignedIn {
+                            $0.afterSignIn = nil
+                            $0.showGenerate = true
+                        } else {
+                            $0.afterSignIn = .generate
+                            $0.showSignIn = true
+                        }
+                    }
+                }
+
+            case .tapLockedPro:
+                Task { @MainActor in
+                    await updater {
+                        if AuthSession.shared.isSignedIn {
+                            $0.showTopUp = true
+                        } else {
+                            $0.afterSignIn = .unlockPro
+                            $0.showSignIn = true
+                        }
+                    }
+                }
+
+            case .signInDismissed(let isSignedIn, let isPro):
+                Task { @MainActor in
+                    let current = await state()
+                    let after = current?.afterSignIn
+                    await updater {
+                        $0.showSignIn = false
+                        $0.afterSignIn = nil
+                    }
+                    guard isSignedIn else { return }
+                    switch after {
+                    case .unlockPro:
+                        if isPro {
+                            notifications.send(.reloadGallery)
+                        } else {
+                            await updater { $0.showTopUp = true }
+                        }
+                    case .generate:
+                        await updater { $0.showGenerate = true }
+                    case .none:
+                        break
+                    }
+                }
+
+            case .setGenerateOpen(let open):
+                Task { @MainActor in
+                    await updater { $0.showGenerate = open }
+                }
+
+            case .setAddMenuOpen(let open):
+                Task { @MainActor in
+                    await updater { $0.showAddMenu = open }
+                }
+
+            case .setImportMenuOpen(let open):
+                Task { @MainActor in
+                    await updater { $0.showImportMenu = open }
+                }
+
+            case .closeTopUp:
+                Task { @MainActor in
+                    await updater { $0.showTopUp = false }
+                }
+
+            case .topUpPurchased:
+                Task { @MainActor in
+                    await updater { $0.showTopUp = false }
+                    notifications.send(.reloadGallery)
+                }
+
+            case .addMetric(let metric, let source, let galleryGroup, let storeInPersonal, let dismissGallery, let isPicker):
+                Task { @MainActor in
+                    var metric = metric
+                    if source == AnalyticsEvents.Source.gallery {
+                        metric = StarterMetric.applyingCollectionGradient(to: metric)
+                    }
+                    ImpactHelper.success()
+                    if dismissGallery, !isPicker {
+                        await updater { $0.showAddMenu = false }
+                    }
+                    notifications.send(
+                        .metricReady(
+                            metric,
+                            source: source,
+                            galleryGroup: galleryGroup,
+                            storeInPersonal: storeInPersonal,
+                            dismissGallery: dismissGallery,
+                            isPicker: isPicker
+                        )
+                    )
+                }
+
+            case .removeFromDashboard(let id):
+                notifications.send(.removeFromDashboard(id))
+
+            case .requestDeletePersonal(let metric):
+                Task { @MainActor in
+                    await updater { $0.personalPendingDelete = metric }
+                }
+
+            case .confirmDeletePersonal:
+                Task { @MainActor in
+                    let current = await state()
+                    let id = current?.personalPendingDelete?.id
+                    await updater { $0.personalPendingDelete = nil }
+                    if let id {
+                        notifications.send(.deletePersonalMetric(id))
+                    }
+                }
+
+            case .cancelDeletePersonal:
+                Task { @MainActor in
+                    await updater { $0.personalPendingDelete = nil }
+                }
+
+            case .clearError:
+                Task { @MainActor in
+                    await updater { $0.errorMessage = nil }
+                }
             }
         }
 
@@ -57,6 +192,9 @@ extension GalleryView {
                         let message = Self.message(for: error)
                         debugPrint(message)
                         self?.notifications.send(.error(message))
+                        Task { @MainActor in
+                            await updater { $0.errorMessage = message }
+                        }
                     }
                 } receiveValue: { [weak self] metrics in
                     guard let self else { return }

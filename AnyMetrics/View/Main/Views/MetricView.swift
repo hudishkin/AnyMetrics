@@ -138,6 +138,7 @@ struct MetricView: View {
     @State private var exportAfterDeletePrompt = false
     @State private var showHistory = false
     @State private var showAnalytics = false
+    @State private var requestAnalyticsAccess = false
     @State private var pendingAction: PendingAction?
 
     private enum PendingAction {
@@ -194,6 +195,10 @@ struct MetricView: View {
         }
         .sheet(isPresented: $showAnalytics) {
             MetricAnalyticsView(metric: metric, history: DI.shared.metricStore.history)
+        }
+        .requiresPro($requestAnalyticsAccess) {
+            showAnalytics = true
+            onOverlayChange?(true)
         }
         .onChange(of: showActionMenu) { presented in
             if presented {
@@ -299,7 +304,7 @@ struct MetricView: View {
         case .history:
             showHistory = true
         case .analytics:
-            showAnalytics = true
+            requestAnalyticsAccess = true
         case nil:
             break
         }

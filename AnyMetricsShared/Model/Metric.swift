@@ -97,6 +97,9 @@ public struct Metric: Hashable, Identifiable, Sendable {
     /// How the HTTP response is interpreted: parsed text/status or raw image body.
     public var resultKind: MetricResultKind = .content
 
+    /// Semantic value type for analytics. `.auto` resolves from history at report time.
+    public var valueKind: MetricValueKind = .auto
+
     /// Store value after parse and format
     public var result: String = ""
 
@@ -163,6 +166,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
         measure: String,
         type: TypeMetric,
         resultKind: MetricResultKind = .content,
+        valueKind: MetricValueKind = .auto,
         result: String = "",
         resultImagePath: String? = nil,
         resultWithError: Bool = false,
@@ -186,6 +190,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
         self.measure = measure
         self.type = type
         self.resultKind = resultKind
+        self.valueKind = valueKind
         self.result = result
         self.resultImagePath = resultImagePath
         self.resultWithError = resultWithError
@@ -255,6 +260,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
             measure: measure,
             type: type,
             resultKind: resultKind,
+            valueKind: valueKind,
             result: result,
             resultImagePath: nil,
             resultWithError: resultWithError,
@@ -342,6 +348,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
             measure: measure,
             type: type,
             resultKind: resultKind,
+            valueKind: valueKind,
             result: result,
             resultImagePath: nil,
             resultWithError: resultWithError,

@@ -514,6 +514,8 @@ struct MainView: View {
         }
         let includesRequest = payload.includesRequest
         let includesFile = payload.includesFile
+        let includesHeaders = payload.includesHeaders
+        let shareKind = payload.kind.rawValue
         MetricSharePresenter.present(items: payload.activityItems) { result in
             cleanupShareFiles()
             switch result {
@@ -521,6 +523,8 @@ struct MainView: View {
                 AnalyticsEvents.metricShared(
                     includeRequest: includesRequest,
                     includesFile: includesFile,
+                    includeHeaders: includesHeaders,
+                    kind: shareKind,
                     activity: activity
                 )
             case .failed:

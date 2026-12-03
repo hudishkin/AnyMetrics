@@ -88,6 +88,8 @@ struct MetricAnalyticsView: View {
             MetricAnalyticsTextView(snapshot: snapshot, report: report)
         case .image(let report):
             MetricAnalyticsImageView(snapshot: snapshot, report: report)
+        case .ip(let report):
+            MetricAnalyticsIPView(snapshot: snapshot, report: report)
         }
     }
 }

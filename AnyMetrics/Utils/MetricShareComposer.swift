@@ -3,20 +3,24 @@ import SwiftUI
 import UIKit
 import AnyMetricsShared
 
-enum MetricShareKind: Equatable, Sendable {
+enum MetricShareKind: String, Equatable, Sendable {
     /// Card image plus the importable metric file.
     case file
     /// Card image only. No metric file and no request.
     case image
+    /// cURL command for the metric request. No card and no metric file.
+    case curl
 }
 
 struct MetricSharePayload {
     let image: UIImage
-    let imageURL: URL
+    let imageURL: URL?
     let metricURL: URL?
     let caption: String
     let kind: MetricShareKind
     let includesRequest: Bool
+    var includesHeaders = false
+    var text: String?
 
     var includesFile: Bool { kind == .file }
 
@@ -31,6 +35,8 @@ struct MetricSharePayload {
             }
             items.append(MetricShareTextItem(caption: caption))
             return items
+        case .curl:
+            return [MetricSharePlainTextItem(text: text ?? "")]
         }
     }
 
@@ -92,15 +98,62 @@ enum MetricShareComposer {
         return render(card, size: cardSize, scale: renderScale)
     }
 
+    /// Date tokens in the URL are resolved so the command can be pasted and run.
+    static func curlCommand(
+        for request: RequestData,
+        includeHeaders: Bool,
+        clock: Date = Date(),
+        timezone: TimeZone = .current
+    ) -> String {
+        let rawURL = request.url.absoluteString
+            .replacingOccurrences(of: "%7B", with: "{")
+            .replacingOccurrences(of: "%7b", with: "{")
+            .replacingOccurrences(of: "%7D", with: "}")
+            .replacingOccurrences(of: "%7d", with: "}")
+        let url = DynamicURL.resolve(rawURL, timezone: timezone, clock: clock)
+        let method = request.method.trimmingCharacters(in: .whitespacesAndNewlines)
+        var lines = ["curl -X \(shellQuoted(method.isEmpty ? "GET" : method.uppercased()))"]
+        if includeHeaders {
+            for key in request.headers.keys.sorted() {
+                let value = request.headers[key] ?? ""
+                lines.append("-H \(shellQuoted("\(key): \(value)"))")
+            }
+        }
+        if let body = request.requestBody, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.append("--data-raw \(shellQuoted(body))")
+        }
+        lines.append(shellQuoted(url))
+        let formatted = [lines[0]] + lines.dropFirst().map { "  \($0)" }
+        return formatted.joined(separator: " \\\n")
+    }
+
     @MainActor
     static func writePayload(
         metric: Metric,
         options: MetricExportOptions = .default,
         kind: MetricShareKind = .file
     ) throws -> MetricSharePayload {
+        if kind == .curl {
+            guard let request = metric.request else {
+                throw MetricShareWriteError.missingRequest
+            }
+            let command = curlCommand(for: request, includeHeaders: options.includeHeaders)
+            return MetricSharePayload(
+                image: UIImage(),
+                imageURL: nil,
+                metricURL: nil,
+                caption: command,
+                kind: .curl,
+                includesRequest: true,
+                includesHeaders: options.includeHeaders,
+                text: command
+            )
+        }
+
         let rendered = try writeShareImage(metric: metric)
         let metricURL: URL?
         let includesRequest: Bool
+        let includesHeaders: Bool
         if kind == .file {
             do {
                 metricURL = try MetricItemImportData.writeFile(for: metric, options: options)
@@ -108,10 +161,12 @@ enum MetricShareComposer {
                 try? FileManager.default.removeItem(at: rendered.url)
                 throw error
             }
-            includesRequest = options.includeRequest
+            includesRequest = options.includeRequest && metric.request != nil
+            includesHeaders = includesRequest && options.includeHeaders
         } else {
             metricURL = nil
             includesRequest = false
+            includesHeaders = false
         }
         return MetricSharePayload(
             image: rendered.image,
@@ -119,8 +174,13 @@ enum MetricShareComposer {
             metricURL: metricURL,
             caption: caption(title: metric.title),
             kind: kind,
-            includesRequest: includesRequest
+            includesRequest: includesRequest,
+            includesHeaders: includesHeaders
         )
+    }
+
+    private static func shellQuoted(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     @MainActor
@@ -180,4 +240,5 @@ enum MetricShareComposer {
 enum MetricShareWriteError: Error {
     case renderFailed
     case writeFailed
+    case missingRequest
 }

@@ -80,9 +80,8 @@ struct SpeechBubble<Content: View>: View {
     var content: Content
 
     private let cornerRadius: CGFloat = 28
-    private let tailWidth: CGFloat = 56
-    /// Matches the SVG silhouette tip band (~28% of the short reference height).
-    private let tailHeight: CGFloat = 22
+    private let tailWidth: CGFloat = 16
+    private let tailHeight: CGFloat = 8
     /// Insets of the content inside the bubble body. The tail sits outside this box.
     private let contentPadding = EdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18)
 
@@ -116,23 +115,17 @@ struct SpeechBubble<Content: View>: View {
         SpeechBubbleShape(
             cornerRadius: cornerRadius,
             tailWidth: tailWidth,
-            tailHeight: tailReach,
+            tailHeight: tailHeight,
             side: side
         )
     }
 
-    /// How far the tail sticks out. Side tails are longer so a short bubble still reads as a tail, not a sliver.
-    private var tailReach: CGFloat {
-        side == .left || side == .right ? 14 : tailHeight
-    }
-
-    /// Extra space the tail occupies outside the padded body, so the tip never eats the content inset.
     private var tailInsets: EdgeInsets {
         EdgeInsets(
-            top: side.tailOnTop ? tailReach : 0,
-            leading: side == .left ? tailReach : 0,
-            bottom: side.tailOnBottom ? tailReach : 0,
-            trailing: side == .right ? tailReach : 0
+            top: side.tailOnTop ? tailHeight : 0,
+            leading: side == .left ? tailHeight : 0,
+            bottom: side.tailOnBottom ? tailHeight : 0,
+            trailing: side == .right ? tailHeight : 0
         )
     }
 }
@@ -193,164 +186,12 @@ private struct SpeechBubbleShape: Shape {
     var side: SpeechBubbleSide
 
     func path(in rect: CGRect) -> Path {
-        let tail = min(tailHeight, min(rect.width, rect.height) / 3)
-        if side == .topCenter || side == .bottomCenter {
-            return centerTailPath(in: rect, tail: tail)
-        }
-        return classicPath(in: rect, tail: tail)
+        let tail = min(tailHeight, min(rect.width, rect.height) / 4)
+        return roundedRectPath(in: rect, tail: tail)
     }
 
-    /// Straight continuous rounded body + SVG beak on one edge. Tip stays centered.
-    private func centerTailPath(in rect: CGRect, tail: CGFloat) -> Path {
-        let body = bodyRect(in: rect, tail: tail)
-        let radius = min(cornerRadius, body.width / 2, body.height / 2)
-        let handle = radius * 0.55
-        let tipOnTop = side.tailOnTop
-        let tip = CGPoint(
-            x: body.midX,
-            y: tipOnTop ? rect.minY : rect.maxY
-        )
-        let edgeY = tipOnTop ? body.minY : body.maxY
-        let leftJoin = CGPoint(x: body.minX + radius, y: edgeY)
-        let rightJoin = CGPoint(x: body.maxX - radius, y: edgeY)
-        let out: CGFloat = tipOnTop ? -1 : 1
-
-        var path = Path()
-        if tipOnTop {
-            path.move(to: tip)
-            addBeak(to: &path, fromTip: tip, toJoin: rightJoin, width: body.width, tail: tail, out: out, trailing: true)
-            addContinuousCorner(
-                to: &path,
-                from: rightJoin,
-                to: CGPoint(x: body.maxX, y: body.minY + radius),
-                c1: CGPoint(x: body.maxX - radius + handle, y: body.minY),
-                c2: CGPoint(x: body.maxX, y: body.minY + radius - handle)
-            )
-            path.addLine(to: CGPoint(x: body.maxX, y: body.maxY - radius))
-            addContinuousCorner(
-                to: &path,
-                from: CGPoint(x: body.maxX, y: body.maxY - radius),
-                to: CGPoint(x: body.maxX - radius, y: body.maxY),
-                c1: CGPoint(x: body.maxX, y: body.maxY - radius + handle),
-                c2: CGPoint(x: body.maxX - radius + handle, y: body.maxY)
-            )
-            path.addLine(to: CGPoint(x: body.minX + radius, y: body.maxY))
-            addContinuousCorner(
-                to: &path,
-                from: CGPoint(x: body.minX + radius, y: body.maxY),
-                to: CGPoint(x: body.minX, y: body.maxY - radius),
-                c1: CGPoint(x: body.minX + radius - handle, y: body.maxY),
-                c2: CGPoint(x: body.minX, y: body.maxY - radius + handle)
-            )
-            path.addLine(to: CGPoint(x: body.minX, y: body.minY + radius))
-            addContinuousCorner(
-                to: &path,
-                from: CGPoint(x: body.minX, y: body.minY + radius),
-                to: leftJoin,
-                c1: CGPoint(x: body.minX, y: body.minY + radius - handle),
-                c2: CGPoint(x: body.minX + radius - handle, y: body.minY)
-            )
-            addBeak(to: &path, fromTip: tip, toJoin: leftJoin, width: body.width, tail: tail, out: out, trailing: false)
-        } else {
-            // Bottom tip: same body, beak mirrored (SVG rotated 180°).
-            path.move(to: tip)
-            addBeak(to: &path, fromTip: tip, toJoin: leftJoin, width: body.width, tail: tail, out: out, trailing: true)
-            addContinuousCorner(
-                to: &path,
-                from: leftJoin,
-                to: CGPoint(x: body.minX, y: body.maxY - radius),
-                c1: CGPoint(x: body.minX + radius - handle, y: body.maxY),
-                c2: CGPoint(x: body.minX, y: body.maxY - radius + handle)
-            )
-            path.addLine(to: CGPoint(x: body.minX, y: body.minY + radius))
-            addContinuousCorner(
-                to: &path,
-                from: CGPoint(x: body.minX, y: body.minY + radius),
-                to: CGPoint(x: body.minX + radius, y: body.minY),
-                c1: CGPoint(x: body.minX, y: body.minY + radius - handle),
-                c2: CGPoint(x: body.minX + radius - handle, y: body.minY)
-            )
-            path.addLine(to: CGPoint(x: body.maxX - radius, y: body.minY))
-            addContinuousCorner(
-                to: &path,
-                from: CGPoint(x: body.maxX - radius, y: body.minY),
-                to: CGPoint(x: body.maxX, y: body.minY + radius),
-                c1: CGPoint(x: body.maxX - radius + handle, y: body.minY),
-                c2: CGPoint(x: body.maxX, y: body.minY + radius - handle)
-            )
-            path.addLine(to: CGPoint(x: body.maxX, y: body.maxY - radius))
-            addContinuousCorner(
-                to: &path,
-                from: CGPoint(x: body.maxX, y: body.maxY - radius),
-                to: rightJoin,
-                c1: CGPoint(x: body.maxX, y: body.maxY - radius + handle),
-                c2: CGPoint(x: body.maxX - radius + handle, y: body.maxY)
-            )
-            addBeak(to: &path, fromTip: tip, toJoin: rightJoin, width: body.width, tail: tail, out: out, trailing: false)
-        }
-        path.closeSubpath()
-        return path
-    }
-
-    /// One flank of the SVG beak. `trailing` = long gentle slope; otherwise the concave scoop back to tip.
-    private func addBeak(
-        to path: inout Path,
-        fromTip tip: CGPoint,
-        toJoin join: CGPoint,
-        width: CGFloat,
-        tail: CGFloat,
-        out: CGFloat,
-        trailing: Bool
-    ) {
-        // sign: from tip toward this join. out: −1 top tip, +1 bottom tip.
-        let sign: CGFloat = join.x >= tip.x ? 1 : -1
-        func pt(_ dx: CGFloat, _ ty: CGFloat) -> CGPoint {
-            CGPoint(x: tip.x + sign * dx * width, y: tip.y - out * ty * tail)
-        }
-
-        if trailing {
-            // tip → long slope → shoulder (SVG right flank).
-            path.addCurve(
-                to: pt(0.25, 0.55),
-                control1: pt(0.05, 0.08),
-                control2: pt(0.14, 0.32)
-            )
-            path.addCurve(
-                to: join,
-                control1: pt(0.34, 0.78),
-                control2: CGPoint(x: join.x - sign * width * 0.04, y: join.y + out * tail * 0.02)
-            )
-        } else {
-            // Shoulder → rise past the tip → scoop back (SVG left flank).
-            // Notch sits slightly on the trailing side of center.
-            let notch = CGPoint(
-                x: tip.x - sign * width * 0.035,
-                y: tip.y - out * tail * 0.56
-            )
-            path.addCurve(
-                to: notch,
-                control1: CGPoint(x: join.x - sign * width * 0.20, y: join.y - out * tail * 0.10),
-                control2: CGPoint(x: tip.x - sign * width * 0.02, y: tip.y - out * tail * 0.78)
-            )
-            path.addCurve(
-                to: tip,
-                control1: CGPoint(x: tip.x - sign * width * 0.03, y: tip.y - out * tail * 0.28),
-                control2: CGPoint(x: tip.x + sign * width * 0.015, y: tip.y - out * tail * 0.06)
-            )
-        }
-    }
-
-    private func addContinuousCorner(
-        to path: inout Path,
-        from _: CGPoint,
-        to end: CGPoint,
-        c1: CGPoint,
-        c2: CGPoint
-    ) {
-        path.addCurve(to: end, control1: c1, control2: c2)
-    }
-
-    private func classicPath(in rect: CGRect, tail: CGFloat) -> Path {
+    /// Straight rounded rectangle. One edge carries a short symmetric tail.
+    private func roundedRectPath(in rect: CGRect, tail: CGFloat) -> Path {
         let body = bodyRect(in: rect, tail: tail)
         let radius = resolvedRadius(body: body)
         let handle = radius * 0.55
@@ -433,8 +274,6 @@ private struct SpeechBubbleShape: Shape {
         let width = min(preferredTailBase, length * 0.92)
         let half = width * 0.5
         let anchor = min(max(length * tailFraction, half), length - half)
-        let mirrored = side == .bottomLeading
-        let sideTail = side == .left || side == .right
 
         func point(_ distance: CGFloat, _ out: CGFloat) -> CGPoint {
             CGPoint(
@@ -443,71 +282,47 @@ private struct SpeechBubbleShape: Shape {
             )
         }
 
-        let tailStart = point(anchor - width * 0.5, 0)
-        let tailEnd = point(anchor + width * 0.5, 0)
+        let tailStart = point(anchor - half, 0)
+        let tailEnd = point(anchor + half, 0)
+        // Foot is the visible junction: the rise starts at the base, and the
+        // tip sits on the same center. The side handle follows the cap tangent.
+        let shoulder = half * 0.28
+        let shoulderOut = tail * 0.62
+        let tipPull = tail * 1.38
+        let flare = shoulder * 0.55
+        let rise = (tipPull - shoulderOut) * 0.55
         path.addLine(to: tailStart)
-        if sideTail {
-            path.addCurve(
-                to: point(anchor - width * 0.08, tail * 0.7),
-                control1: point(anchor - width * 0.22, 0),
-                control2: point(anchor - width * 0.14, tail * 0.42)
-            )
-            path.addQuadCurve(
-                to: point(anchor + width * 0.08, tail * 0.7),
-                control: point(anchor, tail)
-            )
-            path.addCurve(
-                to: tailEnd,
-                control1: point(anchor + width * 0.14, tail * 0.42),
-                control2: point(anchor + width * 0.22, 0)
-            )
-        } else if mirrored {
-            path.addCurve(
-                to: point(anchor + width * 0.06, tail * 0.68),
-                control1: point(anchor - width * 0.22, 0),
-                control2: point(anchor + width * 0.02, tail * 0.4)
-            )
-            path.addQuadCurve(
-                to: point(anchor + width * 0.26, tail * 0.62),
-                control: point(anchor + width * 0.18, tail)
-            )
-            path.addCurve(
-                to: tailEnd,
-                control1: point(anchor + width * 0.30, tail * 0.35),
-                control2: point(anchor + width * 0.22, 0)
-            )
-        } else {
-            path.addCurve(
-                to: point(anchor - width * 0.26, tail * 0.62),
-                control1: point(anchor - width * 0.22, 0),
-                control2: point(anchor - width * 0.30, tail * 0.35)
-            )
-            path.addQuadCurve(
-                to: point(anchor - width * 0.06, tail * 0.68),
-                control: point(anchor - width * 0.18, tail)
-            )
-            path.addCurve(
-                to: tailEnd,
-                control1: point(anchor - width * 0.02, tail * 0.4),
-                control2: point(anchor + width * 0.22, 0)
-            )
-        }
+        path.addCurve(
+            to: point(anchor - shoulder, shoulderOut),
+            control1: point(anchor - half * 0.82, 0),
+            control2: point(anchor - shoulder - flare, shoulderOut - rise)
+        )
+        path.addQuadCurve(
+            to: point(anchor + shoulder, shoulderOut),
+            control: point(anchor, tipPull)
+        )
+        path.addCurve(
+            to: tailEnd,
+            control1: point(anchor + shoulder + flare, shoulderOut - rise),
+            control2: point(anchor + half * 0.82, 0)
+        )
         path.addLine(to: end)
     }
 
+    /// Position of the tail along its edge. Bottom is drawn right to left, so leading sits near the end.
     private var tailFraction: CGFloat {
         switch side {
         case .bottomTrailing:
-            return 0.27
-        case .left, .right:
-            return 0.5
+            return 0.22
+        case .bottomLeading:
+            return 0.78
         default:
-            return 0.73
+            return 0.5
         }
     }
 
     private var preferredTailBase: CGFloat {
-        side == .left || side == .right ? 26 : tailWidth
+        tailWidth
     }
 
     private func resolvedRadius(body: CGRect) -> CGFloat {

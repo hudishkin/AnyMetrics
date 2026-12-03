@@ -29,16 +29,18 @@ extension ImportMetricView {
         var jsonText: String = ""
         var validation: ValidationState = .idle
         var duplicateIdFound: Bool = false
+        var errorMessage: String?
     }
 
     enum VAction: ActionProtocol {
         case onAppear
         case setJsonText(String)
         case importMetric
+        case loadFile(Result<[URL], Error>)
+        case clearError
     }
 
     enum VNotification: NotificationProtocol {
-        case showError(String)
         case imported(Metric)
     }
 

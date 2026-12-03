@@ -25,6 +25,8 @@ struct MetricHistoryView: View {
     private var showRetentionSettings = false
     @State
     private var showAnalytics = false
+    @State
+    private var requestAnalyticsAccess = false
 
     @Environment(\.dismiss)
     private var dismiss
@@ -39,23 +41,17 @@ struct MetricHistoryView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             VStack(spacing: 0) {
                 dayTabs
-                IndexedPager(
-                    pageCount: viewState.state.summaries.count,
-                    selection: $selectedDay
-                ) { index in
-                    MetricHistoryDayPage(
-                        samples: viewState.state.samplesByDay[index] ?? [],
-                        metric: viewState.state.metric,
-                        onCopy: { sample in
-                            viewState.trigger(.copySample(sample))
-                        }
-                    )
-                }
+                MetricHistoryDayPage(
+                    samples: viewState.state.samplesByDay[selectedDay] ?? [],
+                    metric: viewState.state.metric,
+                    onCopy: { sample in
+                        viewState.trigger(.copySample(sample))
+                    }
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .layoutPriority(1)
             }
             .navigationTitle(AnyMetricsStrings.Metric.History.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -68,7 +64,7 @@ struct MetricHistoryView: View {
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button {
                         ImpactHelper.impactLight()
-                        showAnalytics = true
+                        requestAnalyticsAccess = true
                     } label: {
                         Image(systemName: "chart.xyaxis.line")
                             .font(.system(size: 17, weight: .semibold))
@@ -100,9 +96,11 @@ struct MetricHistoryView: View {
                 }
             }
         }
-        .navigationViewStyle(.stack)
         .sheet(isPresented: $showAnalytics) {
             MetricAnalyticsView(metric: viewState.state.metric, history: history)
+        }
+        .requiresPro($requestAnalyticsAccess) {
+            showAnalytics = true
         }
         .sheet(isPresented: $showRetentionSettings) {
             MetricHistoryRetentionSettingsView(
@@ -119,7 +117,6 @@ struct MetricHistoryView: View {
             viewState.trigger(.selectDay(index))
         }
         .onChange(of: viewState.state.selectedDay) { index in
-            // clear / retention reload moves selection to Today.
             guard selectedDay != index else { return }
             selectedDay = index
         }
@@ -242,8 +239,7 @@ private struct MetricHistoryDayPage: View {
                     .foregroundColor(Constants.secondaryText)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, Constants.horizontalPadding)
-            } else if samples.count == 1, let sample = samples.first {
-                sampleCard(sample)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: Constants.sampleSpacing) {
@@ -251,7 +247,9 @@ private struct MetricHistoryDayPage: View {
                             sampleCard(sample)
                         }
                     }
-                    .padding(.vertical, 20)
+                    .padding(.top, 20)
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -260,8 +258,6 @@ private struct MetricHistoryDayPage: View {
 
     private func sampleCard(_ sample: MetricHistorySample) -> some View {
         VStack(spacing: 12) {
-            // Never fall back to the live request URL — that loads today's
-            // remote image onto past days. Frozen `imagePath` only.
             MetricContentView(
                 metric: sample.previewMetric(from: metric)
             )

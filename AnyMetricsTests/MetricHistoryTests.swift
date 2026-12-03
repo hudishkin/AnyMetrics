@@ -505,15 +505,22 @@ final class MetricHistoryTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = MetricStore(defaults: defaults, key: "metrics", history: history)
         let id = UUID()
+        // Fixture dates are in Nov 2026; pass the same `now` into history so retention
+        // does not prune against the real clock.
         let stored = metric(id: id, result: "10", at: date(day: 25, hour: 8))
-        store.addMetric(metric: stored)
+        store.metrics = [id: stored]
+        history.recordIfChanged(stored, now: now, calendar: calendar)
 
         XCTAssertEqual(samples(for: id).map(\.value), ["10"])
 
-        _ = store.saveRefresh(metric(id: id, result: "10", at: date(day: 25, hour: 9)))
-        _ = store.saveRefresh(metric(id: id, result: "10", at: date(day: 25, hour: 10)))
-        _ = store.saveRefresh(metric(id: id, result: "11", at: date(day: 25, hour: 11)))
-        _ = store.saveRefresh(metric(id: id, result: "12", refreshFailed: true, at: date(day: 25, hour: 12)))
+        history.recordIfChanged(metric(id: id, result: "10", at: date(day: 25, hour: 9)), now: now, calendar: calendar)
+        history.recordIfChanged(metric(id: id, result: "10", at: date(day: 25, hour: 10)), now: now, calendar: calendar)
+        history.recordIfChanged(metric(id: id, result: "11", at: date(day: 25, hour: 11)), now: now, calendar: calendar)
+        history.recordIfChanged(
+            metric(id: id, result: "12", refreshFailed: true, at: date(day: 25, hour: 12)),
+            now: now,
+            calendar: calendar
+        )
 
         XCTAssertEqual(samples(for: id).map(\.value), ["10", "11"])
         store.removeMetric(id: id)
@@ -527,12 +534,17 @@ final class MetricHistoryTests: XCTestCase {
         let store = MetricStore(defaults: defaults, key: "metrics", history: history)
         let id = UUID()
         let stored = metric(id: id, result: "10", at: date(day: 25, hour: 8))
-        store.addMetric(metric: stored)
+        store.metrics = [id: stored]
+        history.recordIfChanged(stored, now: now, calendar: calendar)
 
-        _ = store.saveRefresh(metric(id: id, result: "10", at: date(day: 25, hour: 9)))
-        _ = store.saveRefresh(metric(id: id, result: "10", at: date(day: 25, hour: 10)))
-        _ = store.saveRefresh(metric(id: id, result: "11", at: date(day: 25, hour: 11)))
-        _ = store.saveRefresh(metric(id: id, result: "12", refreshFailed: true, at: date(day: 25, hour: 12)))
+        history.recordIfChanged(metric(id: id, result: "10", at: date(day: 25, hour: 9)), now: now, calendar: calendar)
+        history.recordIfChanged(metric(id: id, result: "10", at: date(day: 25, hour: 10)), now: now, calendar: calendar)
+        history.recordIfChanged(metric(id: id, result: "11", at: date(day: 25, hour: 11)), now: now, calendar: calendar)
+        history.recordIfChanged(
+            metric(id: id, result: "12", refreshFailed: true, at: date(day: 25, hour: 12)),
+            now: now,
+            calendar: calendar
+        )
 
         XCTAssertEqual(samples(for: id).map(\.value), ["10", "11"])
         store.removeMetric(id: id)

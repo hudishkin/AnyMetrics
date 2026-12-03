@@ -103,12 +103,37 @@ public struct MetricTextReport: Equatable, Sendable {
     public let classified: Bool
 }
 
+public struct MetricCategoricalDay: Equatable, Identifiable, Sendable {
+    public let start: Date
+    public let value: String?
+    public let observed: Bool
+
+    public var id: TimeInterval { start.timeIntervalSinceReferenceDate }
+}
+
+public struct MetricRankedAddress: Equatable, Identifiable, Sendable {
+    public let address: String
+    public let count: Int
+    public let lastSeen: Date
+
+    public var id: String { address }
+}
+
+public struct MetricIPReport: Equatable, Sendable {
+    public let current: String
+    public let distinctCount: Int
+    public let changes: Int
+    public let days: [MetricCategoricalDay]
+    public let ranked: [MetricRankedAddress]
+}
+
 public enum MetricAnalyticsContent: Equatable, Sendable {
     case empty
     case numeric(MetricNumericReport)
     case status(MetricStatusReport)
     case text(MetricTextReport)
     case image(MetricImageReport)
+    case ip(MetricIPReport)
 }
 
 public struct MetricAnalyticsSnapshot: Equatable, Sendable {
@@ -309,7 +334,8 @@ public enum MetricAnalytics {
         period: MetricAnalyticsPeriod,
         now: Date = Date(),
         calendar: Calendar = .current,
-        classify: @escaping (String) -> MetricPhraseClass? = MetricTextRanker.classify
+        valueKind: MetricValueKind = .auto,
+        classify: @escaping @Sendable (String) -> MetricPhraseClass? = { MetricTextRanker.classify($0) }
     ) -> MetricAnalyticsSnapshot {
         let today = calendar.startOfDay(for: now)
         guard let start = calendar.date(byAdding: .day, value: -(period.days - 1), to: today) else {
@@ -323,383 +349,35 @@ public enum MetricAnalytics {
         }
 
         let sorted = samples.sorted { $0.at < $1.at }
-        let inPeriod = sorted.filter { day($0.at, calendar: calendar) >= start && day($0.at, calendar: calendar) <= today }
-        let before = sorted.filter { day($0.at, calendar: calendar) < start }
+        let inPeriod = sorted.filter {
+            let sampleDay = MetricAnalyticsSupport.day($0.at, calendar: calendar)
+            return sampleDay >= start && sampleDay <= today
+        }
+        let before = sorted.filter {
+            MetricAnalyticsSupport.day($0.at, calendar: calendar) < start
+        }
         let kindSource = inPeriod.isEmpty ? before : inPeriod
-        guard let kind = dominantKind(kindSource) else {
-            return empty(period: period, start: start, end: today)
+        let registry = MetricAnalyticsStrategyRegistry.make(classify: classify)
+        guard let strategy = registry.resolve(samples: kindSource, valueKind: valueKind) else {
+            return MetricAnalyticsSupport.empty(period: period, start: start, end: today)
         }
 
-        switch kind {
-        case .status:
-            return statusSnapshot(
-                inPeriod: inPeriod,
-                before: before,
-                period: period,
-                start: start,
-                today: today,
-                calendar: calendar
-            )
-        case .image:
-            guard !inPeriod.isEmpty else { return empty(period: period, start: start, end: today) }
-            return imageSnapshot(
-                inPeriod: inPeriod,
-                period: period,
-                start: start,
-                today: today,
-                calendar: calendar
-            )
-        case .content:
-            let basis = inPeriod.isEmpty ? before : inPeriod
-            if isNumeric(basis) {
-                return numericSnapshot(
-                    inPeriod: inPeriod,
-                    before: before,
-                    period: period,
-                    start: start,
-                    today: today,
-                    calendar: calendar
-                )
-            }
-            guard !inPeriod.isEmpty else { return empty(period: period, start: start, end: today) }
-            return textSnapshot(
-                inPeriod: inPeriod,
-                period: period,
-                start: start,
-                today: today,
-                calendar: calendar,
-                classify: classify
-            )
+        // Image analytics needs in-period samples (same as before the strategy refactor).
+        if strategy.kind == .image, inPeriod.isEmpty {
+            return MetricAnalyticsSupport.empty(period: period, start: start, end: today)
         }
-    }
+        // Text with nothing in the window stays empty even if older content exists.
+        if strategy.kind == .text, inPeriod.isEmpty {
+            return MetricAnalyticsSupport.empty(period: period, start: start, end: today)
+        }
 
-    private static func numericSnapshot(
-        inPeriod: [MetricHistorySample],
-        before: [MetricHistorySample],
-        period: MetricAnalyticsPeriod,
-        start: Date,
-        today: Date,
-        calendar: Calendar
-    ) -> MetricAnalyticsSnapshot {
-        let byDay = grouped(inPeriod, calendar: calendar)
-        var carried = before.reversed().lazy.compactMap { number(in: $0) }.first
-        var points: [MetricNumericPoint] = []
-        var started = carried != nil
-        for date in dates(from: start, through: today, calendar: calendar) {
-            if let value = lastNumber(on: date, in: byDay) {
-                carried = value
-                started = true
-                points.append(MetricNumericPoint(start: date, value: value, observed: true))
-            } else if started, let carried {
-                points.append(MetricNumericPoint(start: date, value: carried, observed: false))
-            }
-        }
-        guard let first = points.first, let last = points.last else {
-            return empty(period: period, start: start, end: today)
-        }
-        let values = points.map(\.value)
-        let total = values.reduce(0, +)
-        let change = last.value - first.value
-        let ratio = first.value == 0 ? nil : change / first.value
-        let recorded = Set(inPeriod.compactMap { sample -> Date? in
-            guard number(in: sample) != nil else { return nil }
-            return day(sample.at, calendar: calendar)
-        }).count
-        return MetricAnalyticsSnapshot(
+        return strategy.build(
+            inPeriod: inPeriod,
+            before: before,
             period: period,
-            domainStart: start,
-            domainEnd: today,
-            recordedDays: recorded,
-            content: .numeric(
-                MetricNumericReport(
-                    points: points,
-                    current: last.value,
-                    change: change,
-                    changeRatio: ratio,
-                    minimum: values.min() ?? last.value,
-                    maximum: values.max() ?? last.value,
-                    average: total / Double(values.count)
-                )
-            )
-        )
-    }
-
-    private static func statusSnapshot(
-        inPeriod: [MetricHistorySample],
-        before: [MetricHistorySample],
-        period: MetricAnalyticsPeriod,
-        start: Date,
-        today: Date,
-        calendar: Calendar
-    ) -> MetricAnalyticsSnapshot {
-        let byDay = grouped(inPeriod, calendar: calendar)
-        var carried = before.reversed().lazy.compactMap { status(in: $0) }.first
-        var days: [MetricStatusDay] = []
-        var started = carried != nil
-        for date in dates(from: start, through: today, calendar: calendar) {
-            if let state = lastStatus(on: date, in: byDay) {
-                carried = state
-                started = true
-                days.append(MetricStatusDay(start: date, state: state))
-            } else if started, let carried {
-                days.append(MetricStatusDay(start: date, state: carried))
-            } else {
-                days.append(MetricStatusDay(start: date, state: .unknown))
-            }
-        }
-
-        var flips = 0
-        var previous = before.reversed().lazy.compactMap { status(in: $0) }.first
-        for sample in inPeriod {
-            guard let state = status(in: sample) else { continue }
-            if let previous, previous != state {
-                flips += 1
-            }
-            previous = state
-        }
-
-        let goodDays = days.filter { $0.state == .good }.count
-        let badDays = days.filter { $0.state == .bad }.count
-        let known = goodDays + badDays
-        var streak = 0
-        var best = 0
-        for day in days {
-            if day.state == .good {
-                streak += 1
-                best = max(best, streak)
-            } else {
-                streak = 0
-            }
-        }
-        let recorded = Set(inPeriod.compactMap { sample -> Date? in
-            guard status(in: sample) != nil else { return nil }
-            return day(sample.at, calendar: calendar)
-        }).count
-        return MetricAnalyticsSnapshot(
-            period: period,
-            domainStart: start,
-            domainEnd: today,
-            recordedDays: recorded,
-            content: .status(
-                MetricStatusReport(
-                    days: days,
-                    goodDays: goodDays,
-                    badDays: badDays,
-                    goodShare: known == 0 ? nil : Double(goodDays) / Double(known),
-                    flips: flips,
-                    longestGoodStreak: best
-                )
-            )
-        )
-    }
-
-    private static func imageSnapshot(
-        inPeriod: [MetricHistorySample],
-        period: MetricAnalyticsPeriod,
-        start: Date,
-        today: Date,
-        calendar: Calendar
-    ) -> MetricAnalyticsSnapshot {
-        let images = inPeriod.filter { $0.kind == .image }
-        guard !images.isEmpty else { return empty(period: period, start: start, end: today) }
-        var counts: [Date: Int] = [:]
-        for sample in images {
-            let date = day(sample.at, calendar: calendar)
-            counts[date, default: 0] += 1
-        }
-        let days = dates(from: start, through: today, calendar: calendar).map {
-            MetricCountDay(start: $0, count: counts[$0] ?? 0)
-        }
-        return MetricAnalyticsSnapshot(
-            period: period,
-            domainStart: start,
-            domainEnd: today,
-            recordedDays: counts.count,
-            content: .image(
-                MetricImageReport(
-                    days: days,
-                    snapshots: images.count,
-                    sources: Set(images.map(\.value)).count,
-                    activeDays: counts.count
-                )
-            )
-        )
-    }
-
-    private static func textSnapshot(
-        inPeriod: [MetricHistorySample],
-        period: MetricAnalyticsPeriod,
-        start: Date,
-        today: Date,
-        calendar: Calendar,
-        classify: (String) -> MetricPhraseClass?
-    ) -> MetricAnalyticsSnapshot {
-        struct Bucket {
-            var text: String
-            var count: Int
-            var lastSeen: Date
-            var classification: MetricPhraseClass?
-        }
-
-        var buckets: [String: Bucket] = [:]
-        var recorded: Set<Date> = []
-        for sample in inPeriod where sample.kind == .content {
-            let display = sample.value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            guard !display.isEmpty else { continue }
-            recorded.insert(day(sample.at, calendar: calendar))
-            let key = display.localizedLowercase
-            if var existing = buckets[key] {
-                existing.count += 1
-                if sample.at >= existing.lastSeen {
-                    existing.lastSeen = sample.at
-                    existing.text = display
-                }
-                buckets[key] = existing
-            } else {
-                buckets[key] = Bucket(text: display, count: 1, lastSeen: sample.at, classification: nil)
-            }
-        }
-        guard !buckets.isEmpty else { return empty(period: period, start: start, end: today) }
-
-        buckets = buckets.mapValues { bucket in
-            var copy = bucket
-            copy.classification = classify(copy.text)
-            return copy
-        }
-        let classified = buckets.values.contains { $0.classification != nil }
-        let ranked = buckets.values
-            .map { bucket in
-                MetricRankedPhrase(
-                    text: bucket.text,
-                    count: bucket.count,
-                    kind: bucket.classification?.kind,
-                    distance: bucket.classification?.distance,
-                    lastSeen: bucket.lastSeen
-                )
-            }
-            .sorted { lhs, rhs in
-                if classified {
-                    let leftKind = kindOrder(lhs.kind)
-                    let rightKind = kindOrder(rhs.kind)
-                    if leftKind != rightKind { return leftKind < rightKind }
-                    let leftDistance = lhs.distance ?? .greatestFiniteMagnitude
-                    let rightDistance = rhs.distance ?? .greatestFiniteMagnitude
-                    if leftDistance != rightDistance { return leftDistance < rightDistance }
-                }
-                if lhs.lastSeen != rhs.lastSeen { return lhs.lastSeen > rhs.lastSeen }
-                return lhs.text < rhs.text
-            }
-
-        let limited = classified ? Array(ranked.prefix(15)) : Array(ranked.prefix(8))
-        let sampleCount = buckets.values.reduce(0) { $0 + $1.count }
-        return MetricAnalyticsSnapshot(
-            period: period,
-            domainStart: start,
-            domainEnd: today,
-            recordedDays: recorded.count,
-            content: .text(
-                MetricTextReport(
-                    ranked: limited,
-                    distinctCount: buckets.count,
-                    sampleCount: sampleCount,
-                    classified: classified
-                )
-            )
-        )
-    }
-
-    private static func kindOrder(_ kind: MetricPhraseKind?) -> Int {
-        switch kind {
-        case .inspiring:
-            return 0
-        case .negative:
-            return 1
-        case .fact:
-            return 2
-        case nil:
-            return 3
-        }
-    }
-
-    private static func isNumeric(_ samples: [MetricHistorySample]) -> Bool {
-        let values = samples.filter { $0.kind == .content }.map(\.value)
-        guard !values.isEmpty else { return false }
-        let parsed = values.reduce(0) { $0 + (parseNumber($1) == nil ? 0 : 1) }
-        return parsed * 2 >= values.count
-    }
-
-    private static func dominantKind(_ samples: [MetricHistorySample]) -> MetricHistorySample.Kind? {
-        guard let last = samples.max(by: { $0.at < $1.at }) else { return nil }
-        var counts: [MetricHistorySample.Kind: Int] = [:]
-        for sample in samples {
-            counts[sample.kind, default: 0] += 1
-        }
-        let maxCount = counts.values.max() ?? 0
-        let leaders = counts.filter { $0.value == maxCount }.map(\.key)
-        if leaders.count == 1, let only = leaders.first {
-            return only
-        }
-        return last.kind
-    }
-
-    private static func number(in sample: MetricHistorySample) -> Double? {
-        guard sample.kind == .content else { return nil }
-        return parseNumber(sample.value)
-    }
-
-    private static func status(in sample: MetricHistorySample) -> MetricDayState? {
-        guard sample.kind == .status else { return nil }
-        switch sample.value {
-        case MetricHistorySample.statusGood:
-            return .good
-        case MetricHistorySample.statusBad:
-            return .bad
-        default:
-            return nil
-        }
-    }
-
-    private static func lastNumber(on date: Date, in buckets: [Date: [MetricHistorySample]]) -> Double? {
-        buckets[date]?.reversed().lazy.compactMap { number(in: $0) }.first
-    }
-
-    private static func lastStatus(on date: Date, in buckets: [Date: [MetricHistorySample]]) -> MetricDayState? {
-        buckets[date]?.reversed().lazy.compactMap { status(in: $0) }.first
-    }
-
-    private static func grouped(
-        _ samples: [MetricHistorySample],
-        calendar: Calendar
-    ) -> [Date: [MetricHistorySample]] {
-        var buckets: [Date: [MetricHistorySample]] = [:]
-        for sample in samples {
-            buckets[day(sample.at, calendar: calendar), default: []].append(sample)
-        }
-        return buckets.mapValues { $0.sorted { $0.at < $1.at } }
-    }
-
-    private static func dates(from start: Date, through end: Date, calendar: Calendar) -> [Date] {
-        var result: [Date] = []
-        var cursor = start
-        while cursor <= end {
-            result.append(cursor)
-            guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
-            cursor = next
-        }
-        return result
-    }
-
-    private static func day(_ date: Date, calendar: Calendar) -> Date {
-        calendar.startOfDay(for: date)
-    }
-
-    private static func empty(period: MetricAnalyticsPeriod, start: Date, end: Date) -> MetricAnalyticsSnapshot {
-        MetricAnalyticsSnapshot(
-            period: period,
-            domainStart: start,
-            domainEnd: end,
-            recordedDays: 0,
-            content: .empty
+            start: start,
+            today: today,
+            calendar: calendar
         )
     }
 

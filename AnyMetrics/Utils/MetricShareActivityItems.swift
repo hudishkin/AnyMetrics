@@ -78,6 +78,25 @@ final class MetricShareFileItem: NSObject, UIActivityItemSource {
     }
 }
 
+final class MetricSharePlainTextItem: NSObject, UIActivityItemSource {
+    let text: String
+
+    init(text: String) {
+        self.text = text
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        text
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        text
+    }
+}
+
 final class MetricShareTextItem: NSObject, UIActivityItemSource {
     let caption: String
 

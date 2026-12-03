@@ -56,7 +56,11 @@ extension MetricAnalyticsView {
         ) -> MetricAnalyticsSnapshot {
             history.seedCurrentValue(metric)
             let samples = history.days(for: metric.id).flatMap(\.samples)
-            return MetricAnalytics.build(samples: samples, period: period)
+            return MetricAnalytics.build(
+                samples: samples,
+                period: period,
+                valueKind: metric.valueKind
+            )
         }
     }
 }

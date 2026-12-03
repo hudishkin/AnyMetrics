@@ -4,8 +4,20 @@ import AnyMetricsShared
 struct MetricExportOptions: Equatable, Sendable {
     var includeRequest: Bool
     var includeWidgetStyle: Bool
+    /// When the request is included, HTTP headers can still be stripped.
+    var includeHeaders: Bool
 
-    static let `default` = MetricExportOptions(includeRequest: true, includeWidgetStyle: true)
+    static let `default` = MetricExportOptions(
+        includeRequest: true,
+        includeWidgetStyle: true,
+        includeHeaders: true
+    )
+
+    init(includeRequest: Bool, includeWidgetStyle: Bool, includeHeaders: Bool = true) {
+        self.includeRequest = includeRequest
+        self.includeWidgetStyle = includeWidgetStyle
+        self.includeHeaders = includeHeaders
+    }
 
     var canExport: Bool {
         includeRequest || includeWidgetStyle
@@ -49,6 +61,9 @@ struct MetricItemImportData {
 
         if !options.includeRequest {
             sanitized.request = nil
+        } else if !options.includeHeaders, var request = sanitized.request {
+            request.headers = [:]
+            sanitized.request = request
         }
 
         if options.includeWidgetStyle {

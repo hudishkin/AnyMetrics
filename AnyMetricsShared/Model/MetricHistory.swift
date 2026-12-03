@@ -164,6 +164,7 @@ public final class MetricHistoryStore: @unchecked Sendable {
     public static func shouldReset(existing: Metric, incoming: Metric) -> Bool {
         existing.type != incoming.type
             || existing.resultKind != incoming.resultKind
+            || existing.valueKind != incoming.valueKind
             || !sameRequest(existing.request, incoming.request)
             || !sameRules(existing.rules, incoming.rules)
             || !sameFormatter(existing.formatter, incoming.formatter)

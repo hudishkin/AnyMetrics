@@ -17,12 +17,8 @@ struct ProfileView: View {
     private var confirmLogOut = false
     @State
     private var confirmDeleteAccount = false
-    @State
-    private var didLoad = false
     @ObservedObject
     private var generation = GenerationJobService.shared
-    @ObservedObject
-    private var session = AuthSession.shared
 
     var body: some View {
         NavigationStack {
@@ -34,7 +30,7 @@ struct ProfileView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         closeButton
                     }
-                    if viewState.state.isSignedIn {
+                    if viewState.state.phase.isSignedIn {
                         ToolbarItem(placement: .topBarTrailing) {
                             accountMenu
                         }
@@ -43,17 +39,17 @@ struct ProfileView: View {
         }
         .interactiveDismissDisabled(true)
         .onAppear {
-            guard !didLoad else { return }
-            didLoad = true
-            viewState.trigger(.load)
-        }
-        .onChange(of: viewState.state.isSignedIn) { signedIn in
-            guard signedIn, dismissOnSignIn else { return }
-            dismiss()
+            viewState.trigger(.appear)
         }
         .onReceive(viewState.notifications) { notification in
-            if case .error(let message) = notification, !message.isEmpty {
+            switch notification {
+            case .error(let message) where !message.isEmpty:
                 errorMessage = message
+            case .signedIn:
+                guard dismissOnSignIn else { return }
+                dismiss()
+            case .error:
+                break
             }
         }
         .alert(AnyMetricsStrings.Common.error, isPresented: Binding(
@@ -85,19 +81,19 @@ struct ProfileView: View {
     }
 
     private var navigationTitle: String {
-        viewState.state.isSignedIn
+        viewState.state.phase.isSignedIn
             ? AnyMetricsStrings.Profile.title
             : AnyMetricsStrings.Profile.signInHeading
     }
 
     @ViewBuilder
     private var screen: some View {
-        if showsSpinner {
+        switch viewState.state.phase {
+        case .loading:
             centered {
                 ProgressView()
             }
-        } else if let account = viewState.state.account {
-            let account = displayed(account)
+        case .account(let account):
             VStack(spacing: 0) {
                 ScrollView {
                     ProfileAccountView(account: account, generatedCount: generatedCount)
@@ -111,9 +107,17 @@ struct ProfileView: View {
                 guard !isPreview else { return }
                 await GenerationJobService.shared.resume()
             }
-        } else if viewState.state.providers.isEmpty {
+        case .signIn(let providers, let signingIn):
+            ProfileSignInView(
+                providers: providers,
+                signingIn: signingIn,
+                onSignIn: { viewState.trigger(.signIn($0)) }
+            )
+        case .failed(let signedIn):
             ZStack {
-                Text(emptyMessage)
+                Text(signedIn
+                     ? AnyMetricsStrings.Profile.loadFailed
+                     : AnyMetricsStrings.Profile.signInUnavailable)
                     .font(Constants.fontBody)
                     .foregroundColor(Constants.secondaryColor)
                     .multilineTextAlignment(.center)
@@ -121,46 +125,19 @@ struct ProfileView: View {
                     .padding(.horizontal, Constants.horizontalPadding)
                 VStack(spacing: 12) {
                     Spacer()
-                    if viewState.state.loadFailed || viewState.state.isSignedIn {
-                        retryButton
+                    retryButton
+                    if signedIn {
+                        logoutButton
                     }
-                    logoutButton
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        } else {
-            ProfileSignInView(
-                providers: viewState.state.providers,
-                signingIn: viewState.state.signingIn,
-                onSignIn: { viewState.trigger(.signIn($0)) }
-            )
         }
-    }
-
-    private var showsSpinner: Bool {
-        let state = viewState.state
-        return state.isLoading
-            && state.account == nil
-            && state.providers.isEmpty
-            && !state.loadFailed
-    }
-
-    /// A purchase updates the shared account before this screen loads again.
-    private func displayed(_ account: BuilderAPI.Account) -> BuilderAPI.Account {
-        guard let live = session.account, live.user.id == account.user.id else { return account }
-        return live
     }
 
     private var generatedCount: Int {
         // Matches GenerateHistoryView: every accepted job spent a credit.
         generation.jobs.filter { $0.jobId != nil }.count
-    }
-
-    private var emptyMessage: String {
-        if viewState.state.loadFailed || viewState.state.isSignedIn {
-            return AnyMetricsStrings.Profile.loadFailed
-        }
-        return AnyMetricsStrings.Profile.signInUnavailable
     }
 
     private func centered<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -202,7 +179,7 @@ struct ProfileView: View {
 
     @ViewBuilder
     private var logoutButton: some View {
-        if viewState.state.isSignedIn {
+        if viewState.state.phase.isSignedIn {
             actionButton(AnyMetricsStrings.Profile.logOut, role: .destructive) {
                 confirmLogOut = true
             }

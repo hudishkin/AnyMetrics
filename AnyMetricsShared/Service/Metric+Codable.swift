@@ -8,13 +8,14 @@ extension ParseRules: Codable {}
 
 public extension Metric {
     enum CodingKeys: String, CodingKey {
-        case id, title, measure, request, type, resultKind, result, resultImagePath, resultWithError, refreshFailed, rules, schemaVersion, pipeline, created, updated, style, formatter, author, description, website, interval, widgetDesign, widgetAppearance, pro, lock, access
+        case id, title, measure, request, type, resultKind, valueKind, result, resultImagePath, resultWithError, refreshFailed, rules, schemaVersion, pipeline, created, updated, style, formatter, author, description, website, interval, widgetDesign, widgetAppearance, pro, lock, access
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? container.decodeIfPresent(UUID.self, forKey: CodingKeys.id)) ?? UUID()
         resultKind = (try? container.decodeIfPresent(MetricResultKind.self, forKey: .resultKind)) ?? .content
+        valueKind = (try? container.decodeIfPresent(MetricValueKind.self, forKey: .valueKind)) ?? .auto
         result = (try? container.decodeIfPresent(String.self, forKey: CodingKeys.result)) ?? ""
         resultImagePath = try? container.decodeIfPresent(String.self, forKey: .resultImagePath)
         resultWithError = (try? container.decodeIfPresent(Bool.self, forKey: CodingKeys.resultWithError)) ?? false
@@ -49,6 +50,9 @@ public extension Metric {
         try container.encode(id, forKey: .id)
         try container.encode(title, forKey: .title)
         try container.encode(resultKind, forKey: .resultKind)
+        if valueKind != .auto {
+            try container.encode(valueKind, forKey: .valueKind)
+        }
         try container.encode(result, forKey: .result)
         try container.encodeIfPresent(resultImagePath, forKey: .resultImagePath)
         try container.encode(resultWithError, forKey: .resultWithError)

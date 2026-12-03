@@ -105,15 +105,26 @@ final class AuthSession: ObservableObject {
         account?.user.id ?? tokens.load(serverID: servers.current.id)?.userID
     }
 
+    /// Keychain credential for the current server. Prefer this over `isSignedIn` when deciding signed-in UI —
+    /// `isSignedIn` can lag while `restore()` is in flight or after a concurrent session update.
+    var hasSession: Bool {
+        tokens.load(serverID: servers.current.id) != nil
+    }
+
     func restore() async {
         let server = servers.current
-        account = nil
-        guard let stored = tokens.load(serverID: server.id) else {
-            isSignedIn = false
+        // Keep `isSignedIn` aligned with the keychain before the network round-trip so UI
+        // that races with restore does not briefly treat a stored session as signed-out.
+        let stored = tokens.load(serverID: server.id)
+        isSignedIn = stored != nil
+        if account?.user.id != stored?.userID {
+            account = nil
+        }
+        guard let stored else {
+            account = nil
             isReady = true
             return
         }
-        isSignedIn = true
         do {
             let me = try await makeClient().me()
             guard servers.current.id == server.id else {

@@ -103,6 +103,7 @@ struct GenerateMessageLane: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
+        .transition(.opacity)
         .accessibilityIdentifier("generate.sent.\(line.index)")
     }
 

@@ -47,11 +47,11 @@ struct MetricActionsMenuView: View {
                     .padding(.vertical, 4)
 
                 VStack(alignment: .leading, spacing: MetricMenuMetrics.rowSpacing) {
-                    MetricMenuRow(
-                        title: AnyMetricsStrings.Metric.Actions.editWithAi,
-                        icon: "sparkles",
-                        action: onEditWithAI
-                    )
+                    // MetricMenuRow(
+                    //     title: AnyMetricsStrings.Metric.Actions.editWithAi,
+                    //     icon: "sparkles",
+                    //     action: onEditWithAI
+                    // )
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Actions.duplicate,
                         icon: "doc.on.doc",

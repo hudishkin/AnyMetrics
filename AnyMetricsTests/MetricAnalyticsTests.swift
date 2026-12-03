@@ -157,6 +157,60 @@ final class MetricAnalyticsTests: XCTestCase {
         }
     }
 
+    func testIPAddressesAreNotNumeric() throws {
+        let snapshot = build([
+            sample("192.168.1.1", day: 23),
+            sample("192.168.1.2", day: 24),
+            sample("10.0.0.1", day: 25)
+        ])
+        guard case .ip(let report) = snapshot.content else {
+            return XCTFail("Expected an IP report, got \(snapshot.content)")
+        }
+        XCTAssertEqual(report.current, "10.0.0.1")
+        XCTAssertEqual(report.distinctCount, 3)
+        XCTAssertEqual(report.changes, 2)
+        // Same frequency → newest first.
+        XCTAssertEqual(report.ranked.map(\.address), ["10.0.0.1", "192.168.1.2", "192.168.1.1"])
+    }
+
+    func testIPv6IsDetected() throws {
+        let snapshot = build([
+            sample("2001:db8::1", day: 24),
+            sample("2001:db8::2", day: 25)
+        ])
+        guard case .ip(let report) = snapshot.content else {
+            return XCTFail("Expected an IP report")
+        }
+        XCTAssertEqual(report.distinctCount, 2)
+        XCTAssertEqual(report.changes, 1)
+    }
+
+    func testForcedValueKindOverridesDetection() throws {
+        let snapshot = MetricAnalytics.build(
+            samples: [sample("192.168.0.1", day: 25)],
+            period: .week,
+            now: now,
+            calendar: calendar,
+            valueKind: .text,
+            classify: { _ in nil }
+        )
+        guard case .text(let report) = snapshot.content else {
+            return XCTFail("Expected forced text report")
+        }
+        XCTAssertEqual(report.ranked.map(\.text), ["192.168.0.1"])
+    }
+
+    func testIPAddressParser() {
+        XCTAssertTrue(IPAddressParser.isIPAddress("8.8.8.8"))
+        XCTAssertTrue(IPAddressParser.isIPAddress(" 127.0.0.1 "))
+        XCTAssertTrue(IPAddressParser.isIPAddress("[2001:db8::1]"))
+        XCTAssertTrue(IPAddressParser.isIPAddress("2001:db8::1/64"))
+        XCTAssertFalse(IPAddressParser.isIPAddress("12 items"))
+        XCTAssertFalse(IPAddressParser.isIPAddress("1.2"))
+        XCTAssertFalse(IPAddressParser.isIPAddress(""))
+        XCTAssertEqual(IPAddressParser.normalize("192.168.0.1"), "192.168.0.1")
+    }
+
     func testEmptyHistory() {
         let snapshot = build([])
         XCTAssertEqual(snapshot.content, .empty)
