@@ -98,12 +98,17 @@ struct ProfileAccountView: View {
 
     private var proCard: some View {
         NavigationLink {
-            TopUpView(
-                balance: account.balance,
-                paid: account.paid,
-                mode: .subscription,
-                showsModePicker: false
-            )
+            if isPro {
+                ProfileSubscriptionView()
+            } else {
+                TopUpView(
+                    balance: account.balance,
+                    paid: account.paid,
+                    mode: .subscription,
+                    showsModePicker: false,
+                    source: AnalyticsEvents.PaywallSource.profilePro
+                )
+            }
         } label: {
             HStack(alignment: .center, spacing: 14) {
                 Image(systemName: "crown.fill")
@@ -121,7 +126,7 @@ struct ProfileAccountView: View {
                         baseColor: Constants.textColor,
                         highlightStyle: .gradient(TopUp.accent)
                     )
-                    Text(AnyMetricsStrings.Profile.unlockProDetail)
+                    Text(proCardDetail)
                         .font(TopUp.fontCaption)
                         .foregroundColor(Constants.secondaryColor)
                         .multilineTextAlignment(.leading)
@@ -163,7 +168,11 @@ struct ProfileAccountView: View {
 
     private var topUpButton: some View {
         NavigationLink {
-            TopUpView(balance: account.balance, paid: account.paid)
+            TopUpView(
+                balance: account.balance,
+                paid: account.paid,
+                source: AnalyticsEvents.PaywallSource.profile
+            )
         } label: {
             Text(AnyMetricsStrings.Profile.topUp)
                 .font(Constants.fontButton)
@@ -196,7 +205,11 @@ struct ProfileAccountView: View {
     }
 
     private var proCardTitle: String {
-        isPro ? AnyMetricsStrings.TopUp.Pro.headline : AnyMetricsStrings.Profile.unlockPro
+        isPro ? AnyMetricsStrings.Profile.managePro : AnyMetricsStrings.Profile.unlockPro
+    }
+
+    private var proCardDetail: String {
+        isPro ? AnyMetricsStrings.Profile.manageProDetail : AnyMetricsStrings.Profile.unlockProDetail
     }
 
     private var isFreeCredit: Bool {
@@ -318,8 +331,8 @@ struct ProfileAccountView: View {
                     subscription: BuilderAPI.Subscription(
                         status: .active,
                         provider: "app_store",
-                        productId: nil,
-                        currentPeriodEnd: nil,
+                        productId: "app.anymetrics.pro.monthly",
+                        currentPeriodEnd: Calendar.current.date(byAdding: .month, value: 1, to: Date()),
                         graceEndsAt: nil,
                         autoRenewing: true,
                         pro: true

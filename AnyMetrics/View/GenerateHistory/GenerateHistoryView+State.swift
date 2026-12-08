@@ -9,6 +9,8 @@ extension GenerateHistoryView {
         var status: BuilderAPI.JobStatus
         var createdAt: Date
         var detail: String?
+        /// Failed with a draft that still needs a key or account from the user.
+        var needsAuthorization: Bool = false
     }
 
     struct VState: StateProtocol {

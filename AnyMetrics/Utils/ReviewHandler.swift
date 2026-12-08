@@ -39,8 +39,10 @@ enum ReviewHandler {
     static func recordAppLaunchIfNeeded() {
         guard !isPreview, !didRecordLaunch else { return }
         didRecordLaunch = true
+        AppSettings.recordFirstOpenIfNeeded()
         AppSettings.appLaunchCount += 1
         AppSettings.reviewDeferredToNextLaunch = false
+        AnalyticsEvents.refreshWidgetStatus()
     }
 
     static func hasUserAddedMetrics(_ metrics: Metrics) -> Bool {

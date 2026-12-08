@@ -284,22 +284,24 @@ private struct SpeechBubbleShape: Shape {
 
         let tailStart = point(anchor - half, 0)
         let tailEnd = point(anchor + half, 0)
-        // Foot is the visible junction: the rise starts at the base, and the
-        // tip sits on the same center. The side handle follows the cap tangent.
-        let shoulder = half * 0.28
-        let shoulderOut = tail * 0.62
-        let tipPull = tail * 1.38
+        // Foot is the visible junction: the rise starts at the base, and a short
+        // cubic rounds the tip instead of a sharp peak.
+        let shoulder = half * 0.32
+        let shoulderOut = tail * 0.58
+        let tipPull = tail * 1.18
+        let tipRadius = half * 0.2
         let flare = shoulder * 0.55
-        let rise = (tipPull - shoulderOut) * 0.55
+        let rise = (tipPull - shoulderOut) * 0.5
         path.addLine(to: tailStart)
         path.addCurve(
             to: point(anchor - shoulder, shoulderOut),
             control1: point(anchor - half * 0.82, 0),
             control2: point(anchor - shoulder - flare, shoulderOut - rise)
         )
-        path.addQuadCurve(
+        path.addCurve(
             to: point(anchor + shoulder, shoulderOut),
-            control: point(anchor, tipPull)
+            control1: point(anchor - tipRadius, tipPull),
+            control2: point(anchor + tipRadius, tipPull)
         )
         path.addCurve(
             to: tailEnd,

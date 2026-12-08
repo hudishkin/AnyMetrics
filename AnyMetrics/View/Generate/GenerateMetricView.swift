@@ -37,10 +37,6 @@ struct GenerateMetricView: View {
     @State
     private var robotLineToken = 0
     @State
-    private var statusStep = 0
-    @State
-    private var statusCycle = 0
-    @State
     private var preparingNew = false
     @State
     private var sending = false
@@ -60,6 +56,8 @@ struct GenerateMetricView: View {
     private var purchasedCredits = false
     @State
     private var confirmReset = false
+    @State
+    private var confirmCancel = false
     /// Closes an open message menu when the rest of the screen is tapped.
     @State
     private var messageMenuDismiss = 0
@@ -82,6 +80,8 @@ struct GenerateMetricView: View {
     private var confirmHeaders = false
     @State
     private var headersResolved = false
+    @State
+    private var didTrackScreenOpen = false
 
     init(
         jobID: UUID? = nil,
@@ -130,6 +130,7 @@ struct GenerateMetricView: View {
                             size: robot,
                             source: completedSource,
                             isSaved: isSaved(metric),
+                            note: authorizationNote,
                             onAdd: { add(metric) }
                         )
                         .transition(.scale(scale: 0.94).combined(with: .opacity))
@@ -194,11 +195,21 @@ struct GenerateMetricView: View {
 
                     Menu {
                         Button {
+                            AnalyticsEvents.generateHistoryOpened()
                             showHistory = true
                         } label: {
                             Label(AnyMetricsStrings.Generate.history, systemImage: "clock.arrow.circlepath")
                         }
                         .accessibilityIdentifier("generate.menu.history")
+
+                        if canCancelLiveJob {
+                            Button(role: .destructive) {
+                                confirmCancel = true
+                            } label: {
+                                Label(AnyMetricsStrings.Generate.cancel, systemImage: "xmark.circle")
+                            }
+                            .accessibilityIdentifier("generate.menu.cancel")
+                        }
 
                         Button(role: .destructive) {
                             confirmReset = true
@@ -219,7 +230,16 @@ struct GenerateMetricView: View {
         }
         .alert(AnyMetricsStrings.Generate.reset, isPresented: $confirmReset) {
             Button(AnyMetricsStrings.Generate.reset, role: .destructive) {
+                AnalyticsEvents.generateReset(reason: "menu")
                 startNew()
+            }
+            Button(AnyMetricsStrings.Common.close, role: .cancel) {}
+        } message: {
+            Text(AnyMetricsStrings.Generate.Reset.message)
+        }
+        .alert(AnyMetricsStrings.Generate.cancel, isPresented: $confirmCancel) {
+            Button(AnyMetricsStrings.Generate.cancel, role: .destructive) {
+                cancelLive()
             }
             Button(AnyMetricsStrings.Common.close, role: .cancel) {}
         } message: {
@@ -245,6 +265,10 @@ struct GenerateMetricView: View {
             }
             appliedRouteToken = reopen.state.token
             viewState.trigger(.onAppear)
+            if !didTrackScreenOpen {
+                didTrackScreenOpen = true
+                AnalyticsEvents.generateScreenOpened(entry: generateEntry)
+            }
             Task { await session.refreshAccount() }
             if shownLine.isEmpty {
                 shownLine = robotLine
@@ -252,11 +276,7 @@ struct GenerateMetricView: View {
             if let question = liveQuestion {
                 questionEcho = question.text
             }
-            beginStatusCycle(showsStatusCycle)
             askAboutHeadersIfNeeded()
-        }
-        .onChange(of: showsStatusCycle) { cycling in
-            beginStatusCycle(cycling)
         }
         .onChange(of: presentsResult) { showing in
             guard showing else { return }
@@ -328,6 +348,7 @@ struct GenerateMetricView: View {
                 TopUpView(
                     balance: session.account?.balance ?? 0,
                     paid: session.account?.paid ?? false,
+                    source: AnalyticsEvents.PaywallSource.generateNoCredits,
                     onPurchased: {
                         purchasedCredits = true
                         showTopUp = false
@@ -468,6 +489,7 @@ struct GenerateMetricView: View {
         completedMetric == nil
             && !preparingNew
             && !showsRetry
+            && !isCancelled
             && (viewState.state.isAnswering || (!displayedUserLines.isEmpty && liveQuestion == nil))
     }
 
@@ -475,7 +497,7 @@ struct GenerateMetricView: View {
         if showsAnswerComposer {
             return .awaiting
         }
-        if completedMetric == nil, failureMessage != nil {
+        if completedMetric == nil, failureMessage != nil || isCancelled {
             return .notFound
         }
         if completedMetric == nil, isSearching {
@@ -486,7 +508,7 @@ struct GenerateMetricView: View {
 
     /// Prompt sent, answer in flight, or the job is still finding a source.
     private var isSearching: Bool {
-        sending || viewState.state.isAnswering || showsWaitingComposer || showsStatusCycle || !displayedUserLines.isEmpty
+        sending || viewState.state.isAnswering || showsWaitingComposer || showsResearching || !displayedUserLines.isEmpty
     }
 
     /// Greeting plays once. The other scenes play their intro once, then keep a quiet loop going.
@@ -504,7 +526,20 @@ struct GenerateMetricView: View {
             && completedMetric == nil
             && liveQuestion == nil
             && !viewState.state.isAnswering
-            && failureMessage != nil
+            && (failureMessage != nil || isCancelled)
+    }
+
+    /// Open job that can still be stopped on the server.
+    private var canCancelLiveJob: Bool {
+        guard !presentsResult, let jobID = viewState.state.jobID,
+              let record = generation.record(jobID: jobID) else { return false }
+        return record.isOpen
+    }
+
+    private var isCancelled: Bool {
+        guard completedMetric == nil, let jobID = activeJobID,
+              let record = generation.record(jobID: jobID) else { return false }
+        return record.status == .cancelled || record.job?.status == .cancelled
     }
 
     /// Blank route after a finished visit, while this screen still has the previous dialog.
@@ -562,14 +597,19 @@ struct GenerateMetricView: View {
             Task { @MainActor in
                 await Task.yield()
                 guard token == tuckToken else { return }
-                commitNew()
+                commitNew(cancelFirst: false)
             }
             return
         }
-        commitNew()
+        commitNew(cancelFirst: false)
     }
 
-    private func commitNew() {
+    private func cancelLive() {
+        tuckToken += 1
+        commitNew(cancelFirst: true)
+    }
+
+    private func commitNew(cancelFirst: Bool) {
         bubbleTucked = false
         dismissedJobID = requestedJobID
         preparingNew = true
@@ -581,7 +621,7 @@ struct GenerateMetricView: View {
         clearAttachedMetric()
         onDismissResult()
         showRobotLine(AnyMetricsStrings.Generate.greeting)
-        viewState.trigger(.reset)
+        viewState.trigger(cancelFirst ? .cancel : .reset)
     }
 
     /// After the bubble has left, cock it while it is invisible so the return trip can tumble.
@@ -636,12 +676,14 @@ struct GenerateMetricView: View {
 
     private var retryButton: some View {
         GenerateDockButton(title: AnyMetricsStrings.Generate.tryAgain, identifier: "generate.retry") {
+            AnalyticsEvents.generateRetry()
             startNew()
         }
     }
 
     private var newButton: some View {
         GenerateDockButton(title: AnyMetricsStrings.Generate.generateNew, identifier: "generate.new") {
+            AnalyticsEvents.generateReset(reason: "new")
             startNew()
         }
     }
@@ -666,6 +708,14 @@ struct GenerateMetricView: View {
         return metric
     }
 
+    /// Draft is ready, but the source still needs a key or an account.
+    private var authorizationNote: String? {
+        guard let jobID = activeJobID,
+              let job = generation.record(jobID: jobID)?.job,
+              GeneratedMetricAdapter.needsAuthorization(job) else { return nil }
+        return AnyMetricsStrings.Generate.authRequired
+    }
+
     private var completedSource: BuilderAPI.MetricSource? {
         guard let jobID = activeJobID,
               let source = generation.record(jobID: jobID)?.job?.result?.source else { return nil }
@@ -676,15 +726,29 @@ struct GenerateMetricView: View {
         mainState.state.metrics[metric.id] != nil && mainState.state.personalMetrics[metric.id] != nil
     }
 
+    private var generateEntry: String {
+        if attachedMetric != nil {
+            return AnalyticsEvents.GenerateEntry.editWithAI
+        }
+        if suppliedJobID != nil {
+            return AnalyticsEvents.GenerateEntry.history
+        }
+        return AnalyticsEvents.GenerateEntry.gallery
+    }
+
     private func add(_ metric: Metric) {
-        guard !isSaved(metric) else { return }
+        // Already on the dashboard: add a fresh copy instead of blocking the button.
+        let toAdd = isSaved(metric) ? metric.duplicated() : metric
         ImpactHelper.success()
+        let isEdit = attachedMetric != nil
+            || activeJobID.flatMap { generation.record(jobID: $0)?.sourceMetric } != nil
         AnalyticsEvents.metricAdded(
             source: AnalyticsEvents.Source.generate,
-            type: metric.type,
-            resultKind: metric.resultKind
+            type: toAdd.type,
+            resultKind: toAdd.resultKind,
+            isEdit: isEdit
         )
-        mainState.trigger(.addPersonalMetricAndRefresh(metric))
+        mainState.trigger(.addPersonalMetricAndRefresh(toAdd))
         presentationMode.wrappedValue.dismiss()
     }
 
@@ -699,7 +763,6 @@ struct GenerateMetricView: View {
                 face(size: robot)
                 robotBubble(maxWidth: Constants.textWidth(in: width))
                     .fixedSize()
-                    .rotationEffect(.degrees(-3), anchor: .top)
                     .rotation3DEffect(
                         .degrees(bubbleSpin),
                         axis: (x: 1, y: 0.28, z: 0),
@@ -890,34 +953,11 @@ struct GenerateMetricView: View {
         return question.options.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
-    private var statusLines: [String] {
-        [
-            AnyMetricsStrings.Generate.Status.finding,
-            AnyMetricsStrings.Generate.Status.checking,
-            AnyMetricsStrings.Generate.Status.creating
-        ]
-    }
-
-    /// Working phrases. A clarification replaces them, and the next run starts at the first line.
-    private var showsStatusCycle: Bool {
-        guard !preparingNew, !presentsResult, failureMessage == nil else { return false }
+    /// Single honest status while the job is still searching. Clarification replaces it.
+    private var showsResearching: Bool {
+        guard !preparingNew, !presentsResult, failureMessage == nil, !isCancelled else { return false }
         if !viewState.state.isAnswering, liveQuestion != nil { return false }
         return !displayedUserLines.isEmpty
-    }
-
-    private func beginStatusCycle(_ cycling: Bool) {
-        statusCycle += 1
-        statusStep = 0
-        guard cycling else { return }
-        let cycle = statusCycle
-        let pause: UInt64 = 2_600_000_000
-        Task { @MainActor in
-            while statusCycle == cycle {
-                try? await Task.sleep(nanoseconds: pause)
-                guard statusCycle == cycle, showsStatusCycle else { return }
-                statusStep = (statusStep + 1) % statusLines.count
-            }
-        }
     }
 
     private var robotLine: String {
@@ -930,11 +970,14 @@ struct GenerateMetricView: View {
         if presentsResult, let questionEcho {
             return questionEcho
         }
+        if isCancelled, !presentsResult {
+            return AnyMetricsStrings.Generate.cancelled
+        }
         if let failure = failureMessage, !presentsResult {
             return failure
         }
-        if showsStatusCycle {
-            return statusLines[statusStep % statusLines.count]
+        if showsResearching {
+            return AnyMetricsStrings.Generate.searching
         }
         return AnyMetricsStrings.Generate.greeting
     }
@@ -1001,6 +1044,12 @@ struct GenerateMetricView: View {
             fieldIdentifier: waiting ? "generate.waiting" : (answer ? "generate.answer" : "generate.draft"),
             isWaiting: waiting,
             isLocked: locked,
+            onCancel: (waiting && canCancelLiveJob)
+                ? {
+                    ImpactHelper.impactButton()
+                    confirmCancel = true
+                }
+                : nil,
             onSend: {
                 guard !locked else { return }
                 let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)

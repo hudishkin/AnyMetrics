@@ -14,6 +14,7 @@ struct CreditOffer: Equatable, Identifiable, Sendable {
     var displayName: String
     var displayPrice: String
     var price: Decimal
+    var currencyCode: String
     var perCreditPrice: String
     /// How much cheaper one credit is than the pack with the highest per-credit price. Nil for that pack.
     var savingsPercent: Int?
@@ -51,6 +52,7 @@ struct CreditOffer: Equatable, Identifiable, Sendable {
                 displayName: record.displayName,
                 displayPrice: record.displayPrice,
                 price: record.price,
+                currencyCode: record.currencyCode,
                 perCreditPrice: CreditPriceFormat.string(unit, currencyCode: record.currencyCode, locale: record.locale),
                 savingsPercent: savingsPercent(unit: unit, anchor: anchor),
                 isBest: record.id == best.0.id
@@ -67,6 +69,22 @@ struct CreditOffer: Equatable, Identifiable, Sendable {
         let ratio = (anchor - unit) / anchor * 100
         let rounded = Int(NSDecimalNumber(decimal: ratio).doubleValue.rounded())
         return rounded > 0 ? rounded : nil
+    }
+
+    /// Pro vs regular for the same credit count. Nil when not cheaper or credits differ.
+    func proSavingsPercent(comparedTo regular: CreditOffer) -> Int? {
+        guard credits == regular.credits else { return nil }
+        return Self.savingsPercent(unit: price, anchor: regular.price)
+    }
+
+    /// Best Pro discount across matched packs (for paywall copy).
+    static func maxProSavingsPercent(memberOffers: [CreditOffer], regularOffers: [CreditOffer]) -> Int? {
+        let percents = memberOffers.compactMap { member in
+            regularOffers
+                .first { $0.credits == member.credits }
+                .flatMap { member.proSavingsPercent(comparedTo: $0) }
+        }
+        return percents.max()
     }
 }
 
@@ -137,12 +155,16 @@ struct SubscriptionOffer: Equatable, Identifiable, Sendable {
     var id: String
     var displayName: String
     var displayPrice: String
+    var price: Decimal
+    var currencyCode: String
     var period: Period
 
     struct Record: Equatable, Sendable {
         var id: String
         var displayName: String
         var displayPrice: String
+        var price: Decimal
+        var currencyCode: String
         var period: Period
     }
 
@@ -155,6 +177,8 @@ struct SubscriptionOffer: Equatable, Identifiable, Sendable {
                 id: record.id,
                 displayName: record.displayName,
                 displayPrice: record.displayPrice,
+                price: record.price,
+                currencyCode: record.currencyCode,
                 period: record.period == .unknown ? fallback : record.period
             )
         }
@@ -213,6 +237,8 @@ final class StoreKitCreditStore: CreditProductLoading {
                 id: product.id,
                 displayName: product.displayName,
                 displayPrice: product.displayPrice,
+                price: product.price,
+                currencyCode: product.priceFormatStyle.currencyCode,
                 period: Self.period(for: product)
             )
         })

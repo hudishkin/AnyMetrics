@@ -79,6 +79,35 @@ final class CreditCatalogTests: XCTestCase {
         XCTAssertTrue(offers.allSatisfy { CreditCatalog.isMember($0.id) })
     }
 
+    func testProSavingsCompareMemberPackToRegularPack() throws {
+        let records = [
+            record("app.anymetrics.credits.5", name: "Five", price: "4.99"),
+            record("app.anymetrics.credits.15", name: "Fifteen", price: "9.99"),
+            record("app.anymetrics.credits.40", name: "Forty", price: "19.99"),
+            record("app.anymetrics.credits.5.member", name: "Five Pro", price: "3.99"),
+            record("app.anymetrics.credits.15.member", name: "Fifteen Pro", price: "7.99"),
+            record("app.anymetrics.credits.40.member", name: "Forty Pro", price: "15.99")
+        ]
+        let regular = CreditOffer.listed(records, forPro: false)
+        let member = CreditOffer.listed(records, forPro: true)
+
+        let fortyMember = try XCTUnwrap(member.first { $0.credits == 40 })
+        let fortyRegular = try XCTUnwrap(regular.first { $0.credits == 40 })
+        let fiveMember = try XCTUnwrap(member.first { $0.credits == 5 })
+        let fiveRegular = try XCTUnwrap(regular.first { $0.credits == 5 })
+
+        // Pro vs regular (~20%), not volume discount inside member (~50%).
+        XCTAssertEqual(fortyMember.proSavingsPercent(comparedTo: fortyRegular), 20)
+        XCTAssertEqual(fiveMember.proSavingsPercent(comparedTo: fiveRegular), 20)
+        XCTAssertEqual(fortyMember.savingsPercent, 50)
+        XCTAssertNil(fiveMember.savingsPercent)
+        XCTAssertNil(fortyMember.proSavingsPercent(comparedTo: fiveRegular))
+        XCTAssertEqual(
+            CreditOffer.maxProSavingsPercent(memberOffers: member, regularOffers: regular),
+            20
+        )
+    }
+
     func testFreeTierIgnoresMemberProducts() {
         let offers = CreditOffer.listed(
             [
@@ -115,12 +144,16 @@ final class CreditCatalogTests: XCTestCase {
                 id: "app.anymetrics.pro.yearly",
                 displayName: "Yearly",
                 displayPrice: "$49.99",
+                price: Decimal(string: "49.99") ?? 49.99,
+                currencyCode: "USD",
                 period: .year
             ),
             SubscriptionOffer.Record(
                 id: "app.anymetrics.pro.monthly",
                 displayName: "Pro",
                 displayPrice: "$4.99",
+                price: Decimal(string: "4.99") ?? 4.99,
+                currencyCode: "USD",
                 period: .unknown
             )
         ])

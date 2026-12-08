@@ -65,6 +65,7 @@ extension GalleryView {
 
             case .tapLockedPro:
                 Task { @MainActor in
+                    AnalyticsEvents.proFeatureLockedTapped(feature: AnalyticsEvents.ProFeature.galleryItem)
                     await updater {
                         if AuthSession.shared.isSignedIn {
                             $0.showTopUp = true

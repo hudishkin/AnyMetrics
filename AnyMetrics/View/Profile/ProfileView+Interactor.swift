@@ -199,9 +199,11 @@ extension ProfileView {
             do {
                 try await AuthSession.shared.logOut()
                 guard isCurrent(token) else { return }
+                AnalyticsEvents.signOut()
                 await showSignedOut(token: token, updater: updater)
             } catch let error as BuilderAPI.ClientError where error.isUnauthorized {
                 guard isCurrent(token) else { return }
+                AnalyticsEvents.signOut()
                 await showSignedOut(token: token, updater: updater)
             } catch {
                 guard isCurrent(token) else { return }
@@ -217,12 +219,14 @@ extension ProfileView {
             do {
                 try await AuthSession.shared.deleteAccount()
                 guard isCurrent(token) else { return }
+                AnalyticsEvents.accountDeleted()
                 await showSignedOut(token: token, updater: updater)
             } catch {
                 guard isCurrent(token) else { return }
                 if AuthSession.shared.hasSession || AuthSession.shared.isSignedIn {
                     await updater { $0.isSubmitting = false }
                 } else {
+                    AnalyticsEvents.accountDeleted()
                     await showSignedOut(token: token, updater: updater)
                 }
                 notifications.send(.error(message(for: error)))
@@ -235,6 +239,7 @@ extension ProfileView {
             updater: @escaping StateUpdater<S>
         ) async {
             let token = nextGeneration()
+            AnalyticsEvents.signInStarted(provider: provider.rawValue)
             await updater {
                 if case .signIn(let providers, _) = $0.phase {
                     $0.phase = .signIn(providers: providers, signingIn: provider)
@@ -243,6 +248,7 @@ extension ProfileView {
             do {
                 let account = try await ProviderSignIn.signIn(provider)
                 guard isCurrent(token) else { return }
+                AnalyticsEvents.signInCompleted(provider: provider.rawValue)
                 await applyAccount(account, updater: updater)
             } catch {
                 guard isCurrent(token) else { return }
@@ -252,6 +258,7 @@ extension ProfileView {
                     }
                 }
                 if !isCancellation(error) {
+                    AnalyticsEvents.signInFailed(provider: provider.rawValue, error: error)
                     notifications.send(.error(message(for: error)))
                 }
             }

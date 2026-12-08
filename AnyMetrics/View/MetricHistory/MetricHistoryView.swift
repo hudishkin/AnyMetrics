@@ -99,6 +99,11 @@ struct MetricHistoryView: View {
         .sheet(isPresented: $showAnalytics) {
             MetricAnalyticsView(metric: viewState.state.metric, history: history)
         }
+        .onChange(of: showAnalytics) { presented in
+            if presented {
+                AnalyticsEvents.metricAnalyticsOpened()
+            }
+        }
         .requiresPro($requestAnalyticsAccess) {
             showAnalytics = true
         }

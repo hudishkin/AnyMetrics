@@ -52,7 +52,8 @@ extension TopUpView {
     }
 
     private var memberPricesBenefitRow: some View {
-        Button {
+        let title = memberDiscountTitle
+        return Button {
             guard !viewState.state.isPurchasing else { return }
             ImpactHelper.impactLight()
             showsMemberPrices = true
@@ -65,9 +66,9 @@ extension TopUpView {
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
                     HighlightedTitle(
-                        prefix: AnyMetricsStrings.TopUp.Pro.benefitDiscountPrefix,
-                        highlight: AnyMetricsStrings.TopUp.Pro.benefitDiscountHighlight,
-                        suffix: AnyMetricsStrings.TopUp.Pro.benefitDiscountSuffix,
+                        prefix: title.prefix,
+                        highlight: title.highlight,
+                        suffix: title.suffix,
                         font: Constants.fontRow,
                         baseColor: Constants.textColor,
                         highlightStyle: .gradient(Constants.accent)
@@ -88,12 +89,23 @@ extension TopUpView {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            AnyMetricsStrings.TopUp.Pro.benefitDiscountPrefix
-                + AnyMetricsStrings.TopUp.Pro.benefitDiscountHighlight
-                + AnyMetricsStrings.TopUp.Pro.benefitDiscountSuffix
-        )
+        .accessibilityLabel(title.prefix + title.highlight + title.suffix)
         .accessibilityIdentifier("topup.pro.member-prices")
+    }
+
+    /// Pro vs regular — same basis as `MemberPricesSheet` badges.
+    private var memberDiscountTitle: (prefix: String, highlight: String, suffix: String) {
+        if let percent = CreditOffer.maxProSavingsPercent(
+            memberOffers: viewState.state.memberOffers,
+            regularOffers: viewState.state.regularOffers
+        ) {
+            return (
+                AnyMetricsStrings.TopUp.Pro.benefitDiscountPrefix,
+                AnyMetricsStrings.TopUp.Pro.benefitDiscountHighlight("\(percent)%"),
+                AnyMetricsStrings.TopUp.Pro.benefitDiscountSuffix
+            )
+        }
+        return ("", AnyMetricsStrings.TopUp.Pro.benefitDiscountHighlightFallback, "")
     }
 
     func benefitRow(icon: String, title: String, detail: String? = nil) -> some View {

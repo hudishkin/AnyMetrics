@@ -13,6 +13,8 @@ protocol GenerationNetworking {
     func job(_ id: UUID) async throws -> BuilderAPI.Job
 
     func answer(job id: UUID, text: String) async throws -> BuilderAPI.AcceptedJob
+
+    func cancel(job id: UUID) async throws -> BuilderAPI.CancelledJob
 }
 
 extension APIClient: GenerationNetworking {}
@@ -49,6 +51,12 @@ struct SessionGenerationNetworking: GenerationNetworking {
     func answer(job id: UUID, text: String) async throws -> BuilderAPI.AcceptedJob {
         try await AuthSession.shared.authorized { client in
             try await client.answer(job: id, text: text)
+        }
+    }
+
+    func cancel(job id: UUID) async throws -> BuilderAPI.CancelledJob {
+        try await AuthSession.shared.authorized { client in
+            try await client.cancel(job: id)
         }
     }
 }
@@ -155,6 +163,7 @@ final class GenerationJobService: ObservableObject {
 
     private func merge(_ summary: BuilderAPI.JobSummary, serverID: String) {
         if var existing = jobs.first(where: { $0.jobId == summary.jobId }) {
+            let previous = existing.status
             existing.prompt = summary.prompt
             existing.status = summary.status
             existing.createdAt = summary.createdAt
@@ -168,6 +177,9 @@ final class GenerationJobService: ObservableObject {
                 existing.failure = nil
             }
             upsert(existing, serverID: serverID)
+            if let updated = record(jobID: summary.jobId) {
+                reportTerminalIfNeeded(previous: previous, record: updated)
+            }
             return
         }
         upsert(
@@ -300,6 +312,52 @@ final class GenerationJobService: ObservableObject {
         return try await task.value
     }
 
+    /// Stops a live job on the server. Safe to call when the job is already terminal.
+    @discardableResult
+    func cancel(jobID: UUID) async throws -> GenerationJobRecord {
+        alignServer()
+        guard var record = record(jobID: jobID) else { throw GenerationJobError.emptyPrompt }
+        guard record.isOpen else { return record }
+        let server = loadedServerID
+        releasePoll(jobID)
+        answers[jobID]?.cancel()
+        answers[jobID] = nil
+        do {
+            _ = try await networking.cancel(job: jobID)
+            guard loadedServerID == server else { throw CancellationError() }
+            // A successful cancel is terminal even if the payload status is stale.
+            let previous = record.status
+            record.status = .cancelled
+            record.failure = nil
+            if var job = record.job {
+                job.status = .cancelled
+                job.question = nil
+                record.job = job
+            }
+            upsert(record, serverID: server)
+            let updated = self.record(jobID: jobID) ?? record
+            reportTerminalIfNeeded(previous: previous, record: updated)
+            return updated
+        } catch {
+            guard loadedServerID == server else { throw error }
+            if let client = error as? BuilderAPI.ClientError, case .status(let code, _) = client, code == 404 {
+                let previous = record.status
+                record.status = .cancelled
+                record.failure = nil
+                if var job = record.job {
+                    job.status = .cancelled
+                    job.question = nil
+                    record.job = job
+                }
+                upsert(record, serverID: server)
+                let updated = self.record(jobID: jobID) ?? record
+                reportTerminalIfNeeded(previous: previous, record: updated)
+                return updated
+            }
+            throw error
+        }
+    }
+
     private func runAnswer(jobID: UUID, text: String) async throws -> GenerationJobRecord {
         let server = loadedServerID
         releasePoll(jobID)
@@ -352,6 +410,7 @@ final class GenerationJobService: ObservableObject {
 
     private func markFailed(_ jobID: UUID, serverID: String?, error: Error) {
         guard var record = jobs.first(where: { $0.jobId == jobID }) else { return }
+        let previous = record.status
         record.status = .failed
         record.failure = describe(error)
         if var job = record.job {
@@ -359,6 +418,13 @@ final class GenerationJobService: ObservableObject {
             record.job = job
         }
         upsert(record, serverID: serverID)
+        if let updated = self.record(jobID: jobID) {
+            reportTerminalIfNeeded(
+                previous: previous,
+                record: updated,
+                errorKind: AnalyticsEvents.generationErrorKind(for: error)
+            )
+        }
     }
 
     private func releasePoll(_ jobID: UUID) {
@@ -498,19 +564,77 @@ final class GenerationJobService: ObservableObject {
 
     private func apply(_ job: BuilderAPI.Job, serverID: String) {
         guard var record = jobs.first(where: { $0.jobId == job.jobId }) else { return }
+        let previous = record.status
         record.status = job.status
         record.job = job
         record.createdAt = job.createdAt
         record.failure = job.status == .failed ? job.error?.message : nil
         upsert(record, serverID: serverID)
+        if let updated = self.record(jobID: job.jobId) {
+            let errorKind = job.status == .failed
+                ? (job.error?.code?.lowercased()).flatMap { $0.isEmpty ? nil : String($0.prefix(100)) } ?? "failed"
+                : nil
+            reportTerminalIfNeeded(previous: previous, record: updated, errorKind: errorKind)
+        }
     }
 
     private func stop(_ jobId: UUID, serverID: String, error: Error, generation: UUID) {
         guard isCurrent(jobId, generation: generation) else { return }
         guard var record = jobs.first(where: { $0.jobId == jobId }) else { return }
+        let previous = record.status
         record.status = .failed
         record.failure = describe(error)
         upsert(record, serverID: serverID)
+        if let updated = self.record(jobID: jobId) {
+            reportTerminalIfNeeded(
+                previous: previous,
+                record: updated,
+                errorKind: AnalyticsEvents.generationErrorKind(for: error)
+            )
+        }
+    }
+
+    private func reportTerminalIfNeeded(
+        previous: BuilderAPI.JobStatus?,
+        record: GenerationJobRecord,
+        errorKind: String? = nil
+    ) {
+        guard let status = record.status, previous != status else { return }
+        let isEdit = record.sourceMetric != nil
+        if status == .needsInput {
+            AnalyticsEvents.generateQuestionShown(isEdit: isEdit)
+            return
+        }
+        switch status {
+        case .completed, .failed, .cancelled:
+            break
+        case .queued, .running, .needsInput:
+            return
+        }
+        let duration = max(0, Int(now().timeIntervalSince(record.startedAt)))
+        let questions = record.job?.dialog.count ?? 0
+        switch status {
+        case .completed:
+            AnalyticsEvents.generateCompleted(
+                durationSeconds: duration,
+                questionsCount: questions,
+                isEdit: isEdit
+            )
+        case .failed:
+            AnalyticsEvents.generateFailed(
+                durationSeconds: duration,
+                errorKind: errorKind ?? "failed",
+                isEdit: isEdit
+            )
+        case .cancelled:
+            AnalyticsEvents.generateCancelled(
+                durationSeconds: duration,
+                questionsCount: questions,
+                isEdit: isEdit
+            )
+        case .queued, .running, .needsInput:
+            break
+        }
     }
 
     private func alignServer() {

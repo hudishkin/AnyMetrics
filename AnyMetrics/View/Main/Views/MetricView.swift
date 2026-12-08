@@ -206,9 +206,15 @@ struct MetricView: View {
             }
         }
         .onChange(of: showHistory) { presented in
+            if presented {
+                AnalyticsEvents.metricHistoryOpened()
+            }
             onOverlayChange?(presented || showActionMenu || showConfirmationDelete || showAnalytics)
         }
         .onChange(of: showAnalytics) { presented in
+            if presented {
+                AnalyticsEvents.metricAnalyticsOpened()
+            }
             onOverlayChange?(presented || showActionMenu || showConfirmationDelete || showHistory)
         }
         .alert(

@@ -3,8 +3,12 @@ import SwiftUI
 extension View {
     /// When `requested` flips to `true`, ensures sign-in and Pro, then runs `action`.
     /// Not signed in → Profile sign-in. Signed in without Pro → TopUp subscription.
-    func requiresPro(_ requested: Binding<Bool>, action: @escaping () -> Void) -> some View {
-        modifier(RequiresProModifier(requested: requested, action: action))
+    func requiresPro(
+        _ requested: Binding<Bool>,
+        source: String = AnalyticsEvents.PaywallSource.analytics,
+        action: @escaping () -> Void
+    ) -> some View {
+        modifier(RequiresProModifier(requested: requested, source: source, action: action))
     }
 }
 
@@ -13,6 +17,7 @@ extension View {
 private struct RequiresProModifier: ViewModifier {
 
     @Binding var requested: Bool
+    let source: String
     let action: () -> Void
 
     @ObservedObject
@@ -43,6 +48,7 @@ private struct RequiresProModifier: ViewModifier {
                 ProAccessTopUpSheet(
                     balance: session.account?.balance ?? 0,
                     paid: session.account?.paid ?? false,
+                    source: source,
                     onClose: { showTopUp = false },
                     onPurchased: { showTopUp = false }
                 )
@@ -54,6 +60,7 @@ private struct RequiresProModifier: ViewModifier {
             action()
             return
         }
+        AnalyticsEvents.proFeatureLockedTapped(feature: source)
         pending = true
         if !session.isSignedIn {
             showSignIn = true
@@ -96,6 +103,7 @@ private struct ProAccessTopUpSheet: View {
 
     let balance: Int
     let paid: Bool
+    let source: String
     let onClose: () -> Void
     let onPurchased: () -> Void
 
@@ -108,6 +116,7 @@ private struct ProAccessTopUpSheet: View {
                 paid: paid,
                 mode: .subscription,
                 showsModePicker: false,
+                source: source,
                 onPurchased: onPurchased
             )
             .toolbar {

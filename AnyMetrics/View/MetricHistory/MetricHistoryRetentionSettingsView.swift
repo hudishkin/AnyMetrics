@@ -137,6 +137,7 @@ struct MetricHistoryRetentionSettingsView: View {
                     paid: session.account?.paid ?? false,
                     mode: .subscription,
                     showsModePicker: false,
+                    source: AnalyticsEvents.PaywallSource.historyRetention,
                     onPurchased: {
                         showTopUp = false
                     }
@@ -169,10 +170,12 @@ struct MetricHistoryRetentionSettingsView: View {
     private func beginUnlockFlow() {
         pendingCommit = true
         guard session.isSignedIn else {
+            AnalyticsEvents.proFeatureLockedTapped(feature: AnalyticsEvents.ProFeature.historyRetention)
             showSignIn = true
             return
         }
         guard isPro else {
+            AnalyticsEvents.proFeatureLockedTapped(feature: AnalyticsEvents.ProFeature.historyRetention)
             showTopUp = true
             return
         }
@@ -209,6 +212,7 @@ struct MetricHistoryRetentionSettingsView: View {
             }
             guard isPro else {
                 pendingCommit = true
+                AnalyticsEvents.proFeatureLockedTapped(feature: AnalyticsEvents.ProFeature.historyRetention)
                 showTopUp = true
                 return
             }

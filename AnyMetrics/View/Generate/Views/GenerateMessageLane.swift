@@ -158,7 +158,6 @@ private struct UserLineBubble: View {
                     .foregroundColor(GenerateMetricView.Constants.textColor)
                     .multilineTextAlignment(.leading)
             }
-            .rotationEffect(.degrees(1), anchor: .bottom)
         }
         .buttonStyle(UserBubblePressStyle(scale: 0.95))
     }
@@ -263,7 +262,7 @@ struct RobotLineBubble: View {
                 if !options.isEmpty {
                     VStack(spacing: 8) {
                         ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                            optionChip(
+                            optionCard(
                                 option,
                                 preview: optionPreviews.first { $0.option == option },
                                 index: index
@@ -289,30 +288,55 @@ struct RobotLineBubble: View {
     }
 
     @ViewBuilder
-    private func optionChip(
+    private func optionCard(
         _ option: String,
         preview: BuilderAPI.QuestionOptionPreview?,
         index: Int
     ) -> some View {
         let snippet = preview?.snippet?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasURL = preview.flatMap { URL(string: $0.url) } != nil
         let hasSnippet = snippet.map { !$0.isEmpty } ?? false
-        let hasPreview = hasURL || hasSnippet
+        let previewURL = preview.flatMap { URL(string: $0.url) }
+        let host = previewURL.flatMap(Self.displayHost(for:))
+        let hasPreview = previewURL != nil || hasSnippet
 
-        VStack(spacing: 6) {
+        HStack(alignment: .center, spacing: 12) {
             Button {
                 onSelectOption?(option)
             } label: {
-                Text(option)
-                    .font(GenerateMetricView.Constants.chipFont)
-                    .foregroundColor(GenerateMetricView.Constants.textColor)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, hasPreview ? 8 : 10)
+                HStack(alignment: .center, spacing: 12) {
+                    optionIcon(host: host)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(option)
+                            .font(GenerateMetricView.Constants.chipFont)
+                            .fontWeight(.semibold)
+                            .foregroundColor(GenerateMetricView.Constants.textColor)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if let snippet, hasSnippet {
+                            Text(snippet)
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundColor(GenerateMetricView.Constants.secondaryColor)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else if let host {
+                            Text(host)
+                                .font(.system(size: 13, weight: .regular))
+                                .foregroundColor(GenerateMetricView.Constants.secondaryColor)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(.leading, 12)
+                .padding(.vertical, 12)
+                .padding(.trailing, hasPreview ? 4 : 12)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(UserBubblePressStyle(scale: 0.97))
+            .buttonStyle(UserBubblePressStyle(scale: 0.98))
             .disabled(textHidden || onSelectOption == nil)
             .accessibilityIdentifier("generate.option.\(index)")
 
@@ -320,22 +344,58 @@ struct RobotLineBubble: View {
                 Button {
                     presentedPreview = OptionPreviewSheetItem(option: option, preview: preview)
                 } label: {
-                    Label(AnyMetricsStrings.Generate.Option.preview, systemImage: "doc.text")
-                        .font(.system(size: 13, weight: .medium))
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18, weight: .regular))
                         .foregroundColor(GenerateMetricView.Constants.secondaryColor)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 10)
+                        .frame(width: 36, height: 36)
                 }
                 .buttonStyle(UserBubblePressStyle(scale: 0.97))
                 .disabled(textHidden)
+                .padding(.trailing, 8)
                 .accessibilityIdentifier("generate.option.preview.\(index)")
+                .accessibilityLabel(AnyMetricsStrings.Generate.Option.preview)
             }
         }
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(GenerateMetricView.Constants.chipFill)
         )
+    }
+
+    private func optionIcon(host: String?) -> some View {
+        let symbol = Self.optionSymbol(host: host)
+        return Image(systemName: symbol)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundColor(GenerateMetricView.Constants.secondaryColor)
+            .frame(width: 36, height: 36)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(uiColor: .tertiarySystemFill))
+            )
+            .accessibilityHidden(true)
+    }
+
+    private static func optionSymbol(host: String?) -> String {
+        guard let host else { return "globe" }
+        let value = host.lowercased()
+        if value.contains("github") { return "chevron.left.forwardslash.chevron.right" }
+        if value.contains("nasa") || value.contains("space") || value.contains("open-notify") {
+            return "moon.stars"
+        }
+        if value.contains("coin") || value.contains("crypto") || value.contains("binance") {
+            return "bitcoinsign.circle"
+        }
+        return "globe"
+    }
+
+    private static func displayHost(for url: URL) -> String? {
+        guard let host = url.host?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty else {
+            return nil
+        }
+        if host.hasPrefix("www.") {
+            return String(host.dropFirst(4))
+        }
+        return host
     }
 }
 

@@ -7,6 +7,8 @@ struct GeneratedMetricCard: View {
     var size: CGFloat
     var source: BuilderAPI.MetricSource?
     var isSaved: Bool
+    /// Shown under Add. Used when the draft still needs credentials.
+    var note: String? = nil
     var onAdd: () -> Void
 
     var body: some View {
@@ -19,6 +21,15 @@ struct GeneratedMetricCard: View {
                         sourceCaption(source)
                     }
                     addButton
+                    if let note, !note.isEmpty {
+                        Text(note)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundColor(GenerateMetricView.Constants.secondaryColor)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .frame(maxWidth: 280)
+                            .accessibilityIdentifier("generate.auth-required")
+                    }
                 }
                 .alignmentGuide(.bottom) { _ in -12 }
             }
@@ -67,7 +78,7 @@ struct GeneratedMetricCard: View {
         Button {
             onAdd()
         } label: {
-            Text(AnyMetricsStrings.Metric.add)
+            Text(isSaved ? AnyMetricsStrings.Generate.addAgain : AnyMetricsStrings.Metric.add)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(GenerateMetricView.Constants.sendIconColor)
                 .padding(.horizontal, 18)
@@ -75,8 +86,6 @@ struct GeneratedMetricCard: View {
                 .background(Capsule().fill(GenerateMetricView.Constants.textColor))
         }
         .buttonStyle(.plain)
-        .disabled(isSaved)
-        .opacity(isSaved ? 0.45 : 1)
         .accessibilityIdentifier("generate.add")
     }
 }
