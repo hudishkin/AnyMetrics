@@ -1,0 +1,20 @@
+appId: app.anymetrics.AnyMetrics
+name: Metric — Analytics opens for Pro
+tags:
+  - smoke
+  - metric
+  - pro
+---
+- runFlow: helpers/signed_in_pro.yaml
+- runFlow: helpers/wait_account_pro.yaml
+- runFlow: helpers/add_picture_of_day.yaml
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.analytics"
+- extendedWaitUntil:
+    visible:
+      id: "analytics.root"
+    timeout: 20000
+- assertNotVisible:
+    id: "topup.root"
+- assertNotVisible: "Select method"

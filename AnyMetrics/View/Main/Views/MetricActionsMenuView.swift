@@ -24,21 +24,25 @@ struct MetricActionsMenuView: View {
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Actions.updateValue,
                         icon: "arrow.clockwise",
+                        accessibilityIdentifier: "metric.menu.refresh",
                         action: onRefresh
                     )
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Actions.copyValue,
                         icon: "doc.on.clipboard",
+                        accessibilityIdentifier: "metric.menu.copy",
                         action: onCopyValue
                     )
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Actions.history,
                         icon: "clock.arrow.circlepath",
+                        accessibilityIdentifier: "metric.menu.history",
                         action: onHistory
                     )
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Analytics.title,
                         icon: "chart.xyaxis.line",
+                        accessibilityIdentifier: "metric.menu.analytics",
                         action: onAnalytics
                     )
                 }
@@ -55,16 +59,19 @@ struct MetricActionsMenuView: View {
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Actions.duplicate,
                         icon: "doc.on.doc",
+                        accessibilityIdentifier: "metric.menu.duplicate",
                         action: onDuplicate
                     )
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Actions.editRequest,
                         icon: "link",
+                        accessibilityIdentifier: "metric.menu.editRequest",
                         action: onEditRequest
                     )
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Actions.editTheme,
                         icon: "paintpalette",
+                        accessibilityIdentifier: "metric.menu.editTheme",
                         action: onEditTheme
                     )
                 }
@@ -76,11 +83,13 @@ struct MetricActionsMenuView: View {
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Actions.export,
                         icon: "square.and.arrow.up.on.square",
+                        accessibilityIdentifier: "metric.menu.export",
                         action: onExport
                     )
                     MetricMenuRow(
                         title: AnyMetricsStrings.Metric.Actions.share,
                         icon: "square.and.arrow.up",
+                        accessibilityIdentifier: "metric.menu.share",
                         action: onShare
                     )
                 }
@@ -92,9 +101,12 @@ struct MetricActionsMenuView: View {
                     title: deleteTitle,
                     icon: deleteIcon,
                     color: deleteIsDestructive ? MetricMenuMetrics.deleteColor : MetricMenuMetrics.textColor,
+                    accessibilityIdentifier: "metric.menu.delete",
                     action: onDelete
                 )
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("metric.menu.root")
         }
     }
 }
@@ -131,6 +143,7 @@ struct MetricMenuRow: View {
     let title: String
     let icon: String
     var color: Color = MetricMenuMetrics.textColor
+    var accessibilityIdentifier: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -151,6 +164,26 @@ struct MetricMenuRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(title)
+        .modifier(MetricMenuAccessibilityIdentifier(accessibilityIdentifier))
+    }
+}
+
+private struct MetricMenuAccessibilityIdentifier: ViewModifier {
+    let identifier: String?
+
+    init(_ identifier: String?) {
+        self.identifier = identifier
+    }
+
+    func body(content: Content) -> some View {
+        if let identifier, !identifier.isEmpty {
+            content.accessibilityIdentifier(identifier)
+        } else {
+            content
+        }
     }
 }
 

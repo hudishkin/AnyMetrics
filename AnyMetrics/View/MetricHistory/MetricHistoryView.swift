@@ -27,6 +27,8 @@ struct MetricHistoryView: View {
     private var showAnalytics = false
     @State
     private var requestAnalyticsAccess = false
+    @State
+    private var hasWidget: Bool?
 
     @Environment(\.dismiss)
     private var dismiss
@@ -43,6 +45,12 @@ struct MetricHistoryView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if hasWidget == false {
+                    MetricWidgetMissingNotice()
+                        .padding(.horizontal, Constants.horizontalPadding)
+                        .padding(.top, 8)
+                        .padding(.bottom, 4)
+                }
                 dayTabs
                 MetricHistoryDayPage(
                     samples: viewState.state.samplesByDay[selectedDay] ?? [],
@@ -55,11 +63,16 @@ struct MetricHistoryView: View {
             }
             .navigationTitle(AnyMetricsStrings.Metric.History.title)
             .navigationBarTitleDisplayMode(.inline)
+            .accessibilityIdentifier("history.root")
+            .onAppear {
+                refreshWidgetPresence()
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(AnyMetricsStrings.Common.close) {
                         dismiss()
                     }
+                    .accessibilityIdentifier("history.close")
                 }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button {
@@ -72,6 +85,7 @@ struct MetricHistoryView: View {
                             .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(AnyMetricsStrings.Metric.Analytics.title)
+                    .accessibilityIdentifier("history.analytics")
 
                     Menu {
                         Button {
@@ -93,11 +107,17 @@ struct MetricHistoryView: View {
                             .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(AnyMetricsStrings.Metric.Actions.menuTitle)
+                    .accessibilityIdentifier("history.more")
                 }
             }
         }
         .sheet(isPresented: $showAnalytics) {
             MetricAnalyticsView(metric: viewState.state.metric, history: history)
+        }
+        .onChange(of: showAnalytics) { presented in
+            if presented {
+                AnalyticsEvents.metricAnalyticsOpened()
+            }
         }
         .requiresPro($requestAnalyticsAccess) {
             showAnalytics = true
@@ -119,6 +139,12 @@ struct MetricHistoryView: View {
         .onChange(of: viewState.state.selectedDay) { index in
             guard selectedDay != index else { return }
             selectedDay = index
+        }
+    }
+
+    private func refreshWidgetPresence() {
+        WidgetPresence.isEnabled(for: viewState.state.metric.id) { enabled in
+            hasWidget = enabled
         }
     }
 

@@ -23,6 +23,7 @@ struct ProfileView: View {
     var body: some View {
         NavigationStack {
             screen
+                .accessibilityIdentifier("profile.root")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(navigationTitle)
                 .navigationBarTitleDisplayMode(.inline)

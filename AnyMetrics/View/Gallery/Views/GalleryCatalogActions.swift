@@ -93,6 +93,7 @@ extension GalleryView {
                 )
             }
             .buttonStyle(PlainButtonStyle())
+            .accessibilityIdentifier("catalog.manual")
             .galleryActionRow()
         }
 
@@ -108,6 +109,7 @@ extension GalleryView {
                 )
             }
             .buttonStyle(PlainButtonStyle())
+            .accessibilityIdentifier("catalog.import")
             .galleryActionRow()
         }
 

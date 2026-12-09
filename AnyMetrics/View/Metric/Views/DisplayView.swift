@@ -77,7 +77,10 @@ extension MetricFormView {
                         title: viewState.state.isEdited
                             ? AnyMetricsStrings.Addmetric.Button.save
                             : AnyMetricsStrings.Addmetric.Button.add,
-                        isEnabled: enableNextButton()
+                        isEnabled: enableNextButton(),
+                        accessibilityIdentifier: viewState.state.isEdited
+                            ? "metric.form.save"
+                            : "metric.form.add"
                     ) {
                         guard let metric = Metric(
                             formState: viewState.state,
@@ -93,6 +96,8 @@ extension MetricFormView {
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .navigationTitle(screenTitle)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("metric.form.display")
             .alert(AnyMetricsStrings.Common.error, isPresented: $showSaveError) {
                 Button(AnyMetricsStrings.Common.ok, role: .cancel) {}
             } message: {

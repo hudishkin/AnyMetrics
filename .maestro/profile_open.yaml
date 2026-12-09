@@ -1,0 +1,16 @@
+appId: app.anymetrics.AnyMetrics
+name: Profile — open sign-in
+tags:
+  - smoke
+  - profile
+---
+- runFlow: helpers/skip_onboarding.yaml
+- tapOn:
+    id: "main.profile"
+- assertVisible:
+    id: "profile.root"
+- extendedWaitUntil:
+    visible: "Select method"
+    timeout: 20000
+# Provider list is server-driven (localhost may offer only GitHub).
+- assertVisible: "Sign in with .*"

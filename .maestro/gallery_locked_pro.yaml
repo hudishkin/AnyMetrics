@@ -1,0 +1,25 @@
+appId: app.anymetrics.AnyMetrics
+name: Gallery — locked Pro opens sign-in
+tags:
+  - smoke
+  - gallery
+  - topup
+---
+- runFlow: helpers/skip_onboarding.yaml
+- tapOn:
+    id: "main.add"
+- tapOn:
+    id: "catalog.tab.gallery"
+- scrollUntilVisible:
+    element:
+      id: "catalog.metric.add.2199d6b2-9bbf-573a-9fca-8c0d01ce4f5b"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- tapOn:
+    id: "catalog.metric.add.2199d6b2-9bbf-573a-9fca-8c0d01ce4f5b"
+- extendedWaitUntil:
+    visible:
+      id: "profile.root"
+    timeout: 15000
+- assertVisible: "Select method"

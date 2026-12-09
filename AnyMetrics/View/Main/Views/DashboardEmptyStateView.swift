@@ -16,6 +16,7 @@ struct DashboardEmptyStateView: View {
                 }
         }
         .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("dashboard.empty")
         .accessibilityLabel(AnyMetricsStrings.Metric.placeholder)
     }
 

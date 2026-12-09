@@ -1,0 +1,21 @@
+appId: app.anymetrics.AnyMetrics
+name: Metric — delete from menu
+tags:
+  - smoke
+  - metric
+---
+- runFlow: helpers/skip_onboarding.yaml
+- runFlow: helpers/add_picture_of_day.yaml
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.delete"
+- extendedWaitUntil:
+    visible: "You sure?"
+    timeout: 10000
+- tapOn: "Delete metric"
+- extendedWaitUntil:
+    visible:
+      id: "dashboard.empty"
+    timeout: 15000
+- assertNotVisible:
+    id: "dashboard.metric.81c8a603-e56e-486f-8a81-b7ef404482ec"

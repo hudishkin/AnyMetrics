@@ -1,0 +1,11 @@
+appId: app.anymetrics.AnyMetrics
+---
+# Opens the actions menu for Picture of the Day on the dashboard.
+- assertVisible:
+    id: "dashboard.metric.81c8a603-e56e-486f-8a81-b7ef404482ec"
+- tapOn:
+    id: "dashboard.metric.81c8a603-e56e-486f-8a81-b7ef404482ec"
+- extendedWaitUntil:
+    visible:
+      id: "metric.menu.root"
+    timeout: 10000

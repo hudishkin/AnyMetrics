@@ -8,6 +8,8 @@ struct GenerateComposer: View {
     var isWaiting: Bool = false
     /// Blocks typing and hides Send. Used when the question only accepts a choice button.
     var isLocked: Bool = false
+    /// When waiting, replaces Send with Cancel in the same trailing slot.
+    var onCancel: (() -> Void)? = nil
     var onSend: () -> Void
 
     private let sendInset: CGFloat = 6
@@ -17,7 +19,8 @@ struct GenerateComposer: View {
     }
 
     private var blocksInput: Bool { isWaiting || isLocked }
-    private var hidesSend: Bool { isWaiting || isLocked }
+    private var showsCancel: Bool { isWaiting && onCancel != nil }
+    private var hidesTrailing: Bool { (isWaiting && !showsCancel) || isLocked }
 
     var body: some View {
         let shape = RoundedRectangle(
@@ -34,7 +37,7 @@ struct GenerateComposer: View {
                 .lineLimit(1...GenerateMetricView.Constants.composerMaxLines)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 16)
-                .padding(.trailing, hidesSend ? 16 : 8)
+                .padding(.trailing, hidesTrailing ? 16 : 8)
                 .padding(.vertical, 11)
                 .frame(
                     minHeight: GenerateMetricView.Constants.sendButtonSize + sendInset * 2,
@@ -49,37 +52,57 @@ struct GenerateComposer: View {
                 }
                 .accessibilityIdentifier(fieldIdentifier)
 
-            Button {
-                guard canSend else { return }
-                onSend()
-            } label: {
-                Image(systemName: "paperplane.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(GenerateMetricView.Constants.sendIconColor)
-                    .frame(
-                        width: GenerateMetricView.Constants.sendButtonSize,
-                        height: GenerateMetricView.Constants.sendButtonSize
-                    )
-                    .background(
-                        Circle().fill(
-                            canSend
-                                ? GenerateMetricView.Constants.textColor
-                                : GenerateMetricView.Constants.sendDisabledFill
+            if showsCancel {
+                Button {
+                    onCancel?()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(GenerateMetricView.Constants.sendIconColor)
+                        .frame(
+                            width: GenerateMetricView.Constants.sendButtonSize,
+                            height: GenerateMetricView.Constants.sendButtonSize
                         )
-                    )
-                    .animation(.easeOut(duration: 0.15), value: canSend)
+                        .background(Circle().fill(GenerateMetricView.Constants.textColor))
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, sendInset)
+                .padding(.vertical, sendInset)
+                .accessibilityIdentifier("generate.cancel")
+                .accessibilityLabel(AnyMetricsStrings.Generate.cancel)
+            } else {
+                Button {
+                    guard canSend else { return }
+                    onSend()
+                } label: {
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(GenerateMetricView.Constants.sendIconColor)
+                        .frame(
+                            width: GenerateMetricView.Constants.sendButtonSize,
+                            height: GenerateMetricView.Constants.sendButtonSize
+                        )
+                        .background(
+                            Circle().fill(
+                                canSend
+                                    ? GenerateMetricView.Constants.textColor
+                                    : GenerateMetricView.Constants.sendDisabledFill
+                            )
+                        )
+                        .animation(.easeOut(duration: 0.15), value: canSend)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSend)
+                .opacity(hidesTrailing ? 0 : 1)
+                .allowsHitTesting(!hidesTrailing)
+                .accessibilityHidden(hidesTrailing)
+                .frame(width: hidesTrailing ? 0 : nil, alignment: .center)
+                .clipped()
+                .padding(.trailing, hidesTrailing ? 0 : sendInset)
+                .padding(.vertical, sendInset)
+                .accessibilityIdentifier("generate.send")
+                .accessibilityLabel(AnyMetricsStrings.Generate.send)
             }
-            .buttonStyle(.plain)
-            .disabled(!canSend)
-            .opacity(hidesSend ? 0 : 1)
-            .allowsHitTesting(!hidesSend)
-            .accessibilityHidden(hidesSend)
-            .frame(width: hidesSend ? 0 : nil, alignment: .center)
-            .clipped()
-            .padding(.trailing, hidesSend ? 0 : sendInset)
-            .padding(.vertical, sendInset)
-            .accessibilityIdentifier("generate.send")
-            .accessibilityLabel(AnyMetricsStrings.Generate.send)
         }
         .background(shape.fill(Color(uiColor: .systemBackground)))
         .overlay {

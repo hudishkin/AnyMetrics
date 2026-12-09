@@ -15,8 +15,11 @@ struct TopUpView: View {
     @State
     private var didLoad = false
     @State
+    private var didPurchase = false
+    @State
     var showsMemberPrices = false
     private var showsModePicker: Bool
+    private var source: String
     private var onPurchased: () -> Void
 
     init(
@@ -24,19 +27,24 @@ struct TopUpView: View {
         paid: Bool,
         mode: PurchaseMode = .credits,
         showsModePicker: Bool = true,
+        source: String = AnalyticsEvents.PaywallSource.profile,
         store: CreditProductLoading? = nil,
         onPurchased: @escaping () -> Void = {}
     ) {
         let resolved = store ?? (isPreview ? PreviewCreditStore() : StoreKitCreditStore())
         _viewState = StateObject(
-            wrappedValue: ViewState(Interactor(balance: balance, paid: paid, mode: mode, store: resolved))
+            wrappedValue: ViewState(
+                Interactor(balance: balance, paid: paid, mode: mode, source: source, store: resolved)
+            )
         )
         self.showsModePicker = showsModePicker
+        self.source = source
         self.onPurchased = onPurchased
     }
 
     var body: some View {
         screen
+            .accessibilityIdentifier("topup.root")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(alignment: .top) {
                 RobotGradientWash(
@@ -77,7 +85,20 @@ struct TopUpView: View {
             .onAppear {
                 guard !didLoad else { return }
                 didLoad = true
+                AnalyticsEvents.paywallViewed(
+                    source: source,
+                    mode: viewState.state.mode.rawValue,
+                    isSignedIn: session.isSignedIn,
+                    balance: viewState.state.balance
+                )
                 viewState.trigger(.load)
+            }
+            .onDisappear {
+                guard didLoad, !didPurchase else { return }
+                AnalyticsEvents.paywallDismissed(
+                    source: source,
+                    mode: viewState.state.mode.rawValue
+                )
             }
             .onReceive(viewState.notifications) { notification in
                 switch notification {
@@ -86,6 +107,7 @@ struct TopUpView: View {
                         errorMessage = message
                     }
                 case .purchased:
+                    didPurchase = true
                     showsMemberPrices = false
                     onPurchased()
                 }

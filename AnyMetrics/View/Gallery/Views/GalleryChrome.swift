@@ -36,6 +36,7 @@ extension GalleryView {
                     paid: paid,
                     mode: .subscription,
                     showsModePicker: false,
+                    source: AnalyticsEvents.PaywallSource.galleryLocked,
                     onPurchased: onPurchased
                 )
                 .toolbar {

@@ -179,8 +179,12 @@ struct GalleryView: View {
             }
 
             Picker(AnyMetricsStrings.Catalog.personal, selection: $catalogTab) {
-                Text(AnyMetricsStrings.Catalog.personal).tag(CatalogTab.personal)
-                Text(AnyMetricsStrings.Gallery.title).tag(CatalogTab.gallery)
+                Text(AnyMetricsStrings.Catalog.personal)
+                    .tag(CatalogTab.personal)
+                    .accessibilityIdentifier("catalog.tab.personal")
+                Text(AnyMetricsStrings.Gallery.title)
+                    .tag(CatalogTab.gallery)
+                    .accessibilityIdentifier("catalog.tab.gallery")
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -345,7 +349,7 @@ struct GalleryView: View {
     }
 
     private func finishSignIn() {
-        let signedIn = session.isSignedIn
+        let signedIn = session.hasSession
         let isPro = session.account?.subscription.pro == true
         viewState.trigger(.signInDismissed(isSignedIn: signedIn, isPro: isPro))
         if !signedIn, !catalogDetailIsOpen {
@@ -354,7 +358,7 @@ struct GalleryView: View {
     }
 
     private func handleGenerateOpenChange(_ shown: Bool) {
-        if shown, !session.isSignedIn {
+        if shown, !session.hasSession {
             viewState.trigger(.setGenerateOpen(false))
             allowDismissed = false
             viewState.trigger(.tapGenerate)

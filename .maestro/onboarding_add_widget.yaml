@@ -1,0 +1,34 @@
+appId: app.anymetrics.AnyMetrics
+name: Onboarding — add widget guide
+tags:
+  - smoke
+  - onboarding
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      hasCompletedOnboarding: "NO"
+- assertVisible:
+    id: "onboarding.addWidget"
+- assertVisible:
+    id: "onboarding.chooseFromGallery"
+- tapOn:
+    id: "onboarding.addWidget"
+- assertVisible:
+    id: "widgetGuide.title"
+- assertNotVisible:
+    id: "onboarding.addWidget"
+- repeat:
+    while:
+      visible:
+        id: "widgetGuide.next"
+    commands:
+      - tapOn:
+          id: "widgetGuide.next"
+- assertVisible:
+    id: "widgetGuide.done"
+- tapOn:
+    id: "widgetGuide.done"
+- assertNotVisible:
+    id: "widgetGuide.title"

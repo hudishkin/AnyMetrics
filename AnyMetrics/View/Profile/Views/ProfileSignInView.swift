@@ -72,7 +72,10 @@ struct ProfileSignInView: View {
         .buttonStyle(.plain)
         .allowsHitTesting(!isBusy)
         .opacity(isBusy && !showsLoader ? 0.45 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(providerTitle(provider))
+        .accessibilityIdentifier("profile.signIn.\(provider.rawValue)")
     }
 
     private func providerTitle(_ provider: BuilderAPI.SignInProvider) -> String {

@@ -71,23 +71,31 @@ struct MemberPricesSheet: View {
 
     private func row(_ offer: CreditOffer) -> some View {
         let regular = regularOffers.first { $0.credits == offer.credits }
-        return HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(GenerationCountLabel.text(offer.credits))
-                    .font(Constants.fontRow)
-                    .foregroundColor(Constants.textColor)
-                badges(offer)
+        let proSavings = regular.flatMap { offer.proSavingsPercent(comparedTo: $0) }
+        return VStack(alignment: .leading, spacing: 10) {
+            if offer.isBest || proSavings != nil {
+                badges(isBest: offer.isBest, savingsPercent: proSavings)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(offer.displayPrice)
-                    .font(Constants.fontPrice)
-                    .foregroundColor(Constants.textColor)
-                if let regular, regular.displayPrice != offer.displayPrice {
-                    Text(regular.displayPrice)
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(GenerationCountLabel.text(offer.credits))
+                        .font(Constants.fontRow)
+                        .foregroundColor(Constants.textColor)
+                    Text(AnyMetricsStrings.TopUp.perGeneration(offer.perCreditPrice))
                         .font(Constants.fontCaption)
-                        .foregroundColor(Constants.secondaryColor)
-                        .strikethrough(true, color: Constants.secondaryColor)
+                        .foregroundColor(offer.isBest ? Constants.textColor : Constants.secondaryColor)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(offer.displayPrice)
+                        .font(Constants.fontPrice)
+                        .foregroundColor(Constants.textColor)
+                    if let regular, regular.displayPrice != offer.displayPrice {
+                        Text(regular.displayPrice)
+                            .font(Constants.fontCaption)
+                            .foregroundColor(Constants.secondaryColor)
+                            .strikethrough(true, color: Constants.secondaryColor)
+                    }
                 }
             }
         }
@@ -100,10 +108,10 @@ struct MemberPricesSheet: View {
     }
 
     @ViewBuilder
-    private func badges(_ offer: CreditOffer) -> some View {
-        if offer.isBest || offer.savingsPercent != nil {
+    private func badges(isBest: Bool, savingsPercent: Int?) -> some View {
+        if isBest || savingsPercent != nil {
             HStack(spacing: 6) {
-                if offer.isBest {
+                if isBest {
                     Text(AnyMetricsStrings.TopUp.best)
                         .font(Constants.fontBadge)
                         .lineLimit(1)
@@ -113,7 +121,7 @@ struct MemberPricesSheet: View {
                         .background(LinearGradient(gradient: Constants.accent, startPoint: .leading, endPoint: .trailing))
                         .clipShape(Capsule())
                 }
-                if let savings = offer.savingsPercent {
+                if let savings = savingsPercent {
                     Text(AnyMetricsStrings.TopUp.save("\(savings)%"))
                         .font(Constants.fontBadge)
                         .lineLimit(1)

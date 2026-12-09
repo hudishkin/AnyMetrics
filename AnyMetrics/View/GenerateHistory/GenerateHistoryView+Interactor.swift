@@ -130,27 +130,36 @@ extension GenerateHistoryView {
             records
                 .compactMap { record -> Item? in
                     guard let jobID = record.jobId, let status = record.status else { return nil }
+                    let needsAuth = record.job.map(GeneratedMetricAdapter.needsAuthorization) ?? false
                     return Item(
                         id: jobID,
                         prompt: record.prompt,
                         status: status,
                         createdAt: record.createdAt,
-                        detail: detail(record)
+                        detail: detail(record, needsAuthorization: needsAuth),
+                        needsAuthorization: needsAuth
                     )
                 }
                 .sorted { $0.createdAt > $1.createdAt }
         }
 
-        private static func detail(_ record: GenerationJobRecord) -> String? {
+        private static func detail(
+            _ record: GenerationJobRecord,
+            needsAuthorization: Bool
+        ) -> String? {
+            let style = StatusStyle(record.status, needsAuthorization: needsAuthorization)
+            if needsAuthorization {
+                return record.job?.draft?.metric.title ?? style.title
+            }
             switch record.status {
             case .completed:
-                return record.job?.result?.metric.title ?? StatusStyle(record.status).title
+                return record.job?.result?.metric.title ?? style.title
             case .failed:
                 let message = record.job?.error?.message ?? record.failure
                 if let message, !message.isEmpty { return message }
-                return StatusStyle(record.status).title
+                return style.title
             case .queued, .running, .needsInput, .cancelled, .none:
-                return StatusStyle(record.status).title
+                return style.title
             }
         }
 

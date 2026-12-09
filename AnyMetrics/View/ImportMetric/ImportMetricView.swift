@@ -21,6 +21,7 @@ struct ImportMetricView: View {
     var body: some View {
         VStack(spacing: 0) {
             JsonEditor(text: jsonTextBinding, isFocused: $isEditorFocused)
+                .accessibilityIdentifier("import.editor")
                 .padding(.horizontal, Constants.horizontalPadding)
                 .padding(.top, 8)
 
@@ -49,6 +50,7 @@ struct ImportMetricView: View {
             .padding(.horizontal, Constants.horizontalPadding)
             .padding(.bottom, 16)
         }
+        .accessibilityIdentifier("import.root")
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()

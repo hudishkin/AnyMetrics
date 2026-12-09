@@ -90,6 +90,7 @@ final class AuthSession: ObservableObject {
     func remember(_ account: BuilderAPI.Account) {
         self.account = account
         isSignedIn = true
+        AnalyticsEvents.syncMonetization(account)
     }
 
     /// Reads `/v1/me` again. The balance changes on the server when a generation starts or an admin grants credits.
@@ -123,6 +124,7 @@ final class AuthSession: ObservableObject {
         guard let stored else {
             account = nil
             isReady = true
+            AnalyticsEvents.syncMonetization(nil)
             return
         }
         do {
@@ -134,7 +136,17 @@ final class AuthSession: ObservableObject {
             account = me
             isSignedIn = true
             isReady = true
-            try? tokens.save(StoredSession(token: stored.token, userID: me.user.id), serverID: server.id)
+            AnalyticsEvents.syncMonetization(me)
+            let refreshed = StoredSession(token: stored.token, userID: me.user.id)
+            try? tokens.save(refreshed, serverID: server.id)
+#if DEBUG
+            MaestroSessionSeed.log(
+                refreshed,
+                serverID: server.id,
+                source: "restore",
+                isPro: me.subscription.pro
+            )
+#endif
         } catch let error as BuilderAPI.ClientError where error.isUnauthorized {
             guard servers.current.id == server.id else {
                 publishCurrent()
@@ -144,6 +156,7 @@ final class AuthSession: ObservableObject {
             account = nil
             isSignedIn = false
             isReady = true
+            AnalyticsEvents.syncMonetization(nil)
         } catch {
             guard servers.current.id == server.id else {
                 publishCurrent()
@@ -206,6 +219,7 @@ final class AuthSession: ObservableObject {
             account = nil
             isSignedIn = false
             isReady = true
+            AnalyticsEvents.syncMonetization(nil)
             throw BuilderAPI.ClientError.missingSession
         }
         do {
@@ -216,6 +230,7 @@ final class AuthSession: ObservableObject {
             account = nil
             isSignedIn = false
             isReady = true
+            AnalyticsEvents.syncMonetization(nil)
             throw error
         }
     }
@@ -226,10 +241,16 @@ final class AuthSession: ObservableObject {
         let serverID = servers.current.id
         do {
             let session = try await signIn(makeClient())
-            try tokens.save(
-                StoredSession(token: session.token, userID: session.user.id),
-                serverID: serverID
+            let stored = StoredSession(token: session.token, userID: session.user.id)
+            try tokens.save(stored, serverID: serverID)
+#if DEBUG
+            MaestroSessionSeed.log(
+                stored,
+                serverID: serverID,
+                source: "signIn",
+                isPro: session.account.subscription.pro
             )
+#endif
             guard servers.current.id == serverID else {
                 publishCurrent()
                 return session.account
@@ -237,6 +258,7 @@ final class AuthSession: ObservableObject {
             account = session.account
             isSignedIn = true
             isReady = true
+            AnalyticsEvents.syncMonetization(session.account)
             return session.account
         } catch let error as BuilderAPI.ClientError where error.isUnauthorized {
             throw error
@@ -263,5 +285,6 @@ final class AuthSession: ObservableObject {
             account = nil
         }
         isReady = true
+        AnalyticsEvents.syncMonetization(account)
     }
 }

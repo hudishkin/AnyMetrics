@@ -1,0 +1,57 @@
+appId: app.anymetrics.AnyMetrics
+name: Metric — create manually (HTTP check)
+tags:
+  - smoke
+  - metric
+---
+- runFlow: helpers/skip_onboarding.yaml
+- tapOn:
+    id: "main.add"
+- tapOn:
+    id: "catalog.manual"
+- extendedWaitUntil:
+    visible:
+      id: "metric.form.request"
+    timeout: 10000
+- tapOn:
+    id: "metric.form.url"
+- eraseText
+- inputText: "https://example.com"
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      text: "Parse JSON"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Parse JSON"
+- tapOn: "Check HTTP Status (20x is success)"
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: "metric.form.makeRequest"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: "metric.form.makeRequest"
+- extendedWaitUntil:
+    visible: "OK"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "metric.form.next"
+      enabled: true
+    timeout: 10000
+- tapOn:
+    id: "metric.form.next"
+- extendedWaitUntil:
+    visible:
+      id: "metric.form.display"
+    timeout: 15000
+- tapOn:
+    id: "metric.form.add"
+- extendedWaitUntil:
+    visible:
+      id: "main.add"
+    timeout: 20000
+- assertNotVisible:
+    id: "dashboard.empty"

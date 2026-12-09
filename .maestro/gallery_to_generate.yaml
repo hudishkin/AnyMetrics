@@ -1,0 +1,19 @@
+appId: app.anymetrics.AnyMetrics
+name: Gallery — Generate by AI requires sign-in
+tags:
+  - smoke
+  - gallery
+  - generate
+---
+- runFlow: helpers/skip_onboarding.yaml
+- tapOn:
+    id: "main.add"
+- assertVisible:
+    id: "catalog.generateByAI"
+- tapOn:
+    id: "catalog.generateByAI"
+- extendedWaitUntil:
+    visible:
+      id: "profile.root"
+    timeout: 15000
+- assertVisible: "Select method"

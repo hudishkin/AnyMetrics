@@ -1,0 +1,15 @@
+appId: app.anymetrics.AnyMetrics
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      # UserDefaults launch args expect YES/NO, not true/false.
+      hasCompletedOnboarding: "NO"
+      hideWidgetInstructions: "YES"
+- assertVisible:
+    id: "onboarding.skip"
+- tapOn:
+    id: "onboarding.skip"
+- assertVisible:
+    id: "main.add"

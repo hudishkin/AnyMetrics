@@ -85,7 +85,7 @@ struct GenerateHistoryView: View {
     }
 
     private func row(_ item: Item) -> some View {
-        let style = StatusStyle(item.status)
+        let style = StatusStyle(item)
         return HStack(alignment: .center, spacing: 14) {
             Image(systemName: style.symbol)
                 .font(.system(size: 17, weight: .semibold))
@@ -135,35 +135,49 @@ extension GenerateHistoryView {
         var color: Color
         var title: String
 
-        init(_ status: BuilderAPI.JobStatus?) {
+        init(_ item: Item) {
+            self.init(item.status, needsAuthorization: item.needsAuthorization)
+        }
+
+        init(_ status: BuilderAPI.JobStatus?, needsAuthorization: Bool = false) {
+            let primary = GenerateMetricView.Constants.textColor
+            let muted = GenerateMetricView.Constants.secondaryColor
+            // Draft exists, but the source still needs a key or account — not a hard fail.
+            if needsAuthorization {
+                symbol = "key.fill"
+                color = primary
+                title = AnyMetricsStrings.Generate.History.Status.authRequired
+                return
+            }
             switch status {
             case .queued:
                 symbol = "clock"
-                color = GenerateMetricView.Constants.secondaryColor
+                color = muted
                 title = AnyMetricsStrings.Generate.History.Status.queued
             case .running:
                 symbol = "arrow.triangle.2.circlepath"
-                color = GenerateMetricView.Constants.secondaryColor
+                color = muted
                 title = AnyMetricsStrings.Generate.History.Status.running
             case .needsInput:
-                symbol = "text.bubble"
-                color = GenerateMetricView.Constants.textColor
+                // Question for the user, not a generic chat bubble.
+                symbol = "questionmark.bubble"
+                color = primary
                 title = AnyMetricsStrings.Generate.History.Status.needsInput
             case .completed:
                 symbol = "checkmark.circle.fill"
-                color = GenerateMetricView.Constants.textColor
+                color = muted
                 title = AnyMetricsStrings.Generate.History.Status.completed
             case .failed:
                 symbol = "xmark.circle.fill"
-                color = AnyMetricsAsset.Assets.red.swiftUIColor
+                color = muted
                 title = AnyMetricsStrings.Generate.History.Status.failed
             case .cancelled:
-                symbol = "minus.circle"
-                color = GenerateMetricView.Constants.secondaryColor
+                symbol = "stop.circle"
+                color = muted
                 title = AnyMetricsStrings.Generate.History.Status.cancelled
             case .none:
                 symbol = "circle"
-                color = GenerateMetricView.Constants.secondaryColor
+                color = muted
                 title = AnyMetricsStrings.Generate.History.Status.queued
             }
         }

@@ -12,6 +12,7 @@ enum AppSettings {
     private static let reviewStoreKitYearKey = "reviewStoreKitYear"
     private static let appLaunchCountKey = "appLaunchCount"
     private static let reviewDeferredToNextLaunchKey = "reviewDeferredToNextLaunch"
+    private static let firstOpenAtKey = "analytics.firstOpenAt"
 
     static var hasCompletedOnboarding: Bool {
         get { UserDefaults.standard.bool(forKey: onboardingCompletedKey) }
@@ -79,5 +80,22 @@ enum AppSettings {
     static var reviewDeferredToNextLaunch: Bool {
         get { UserDefaults.standard.bool(forKey: reviewDeferredToNextLaunchKey) }
         set { UserDefaults.standard.set(newValue, forKey: reviewDeferredToNextLaunchKey) }
+    }
+
+    /// First app process that recorded a launch. Used for time-to-value analytics.
+    static var firstOpenAt: Date? {
+        get {
+            let value = UserDefaults.standard.double(forKey: firstOpenAtKey)
+            guard value > 0 else { return nil }
+            return Date(timeIntervalSince1970: value)
+        }
+        set {
+            UserDefaults.standard.set(newValue?.timeIntervalSince1970 ?? 0, forKey: firstOpenAtKey)
+        }
+    }
+
+    static func recordFirstOpenIfNeeded(at date: Date = Date()) {
+        guard firstOpenAt == nil else { return }
+        firstOpenAt = date
     }
 }

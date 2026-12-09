@@ -455,7 +455,8 @@ footer {
 .legal p,
 .legal li { color: var(--text-soft); }
 
-.legal ul {
+.legal ul,
+.legal ol {
   margin: 0 0 12px;
   padding-left: 1.15em;
 }

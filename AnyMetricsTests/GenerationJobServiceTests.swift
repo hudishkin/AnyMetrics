@@ -131,6 +131,43 @@ final class GenerationJobServiceTests: XCTestCase {
         XCTAssertEqual(finished?.job?.result?.metric.title, "AnyMetrics Stars")
     }
 
+    func testCancelStopsALiveJob() async throws {
+        // Slow poll so cancel is not racing the next GET on ScriptedTransport's FIFO queue.
+        let slow = await MainActor.run {
+            GenerationJobService(
+                networking: self.client(),
+                defaults: self.defaults,
+                serverID: { "local" },
+                hasSession: { true },
+                intervalNanoseconds: 60_000_000_000
+            )
+        }
+        transport.responses = [
+            .success((202, apiJSON(acceptedJobJSON))),
+            .success((200, apiJSON(queuedJobJSON))),
+            .success((200, apiJSON(acceptedJSON(apiJobID, status: "cancelled"))))
+        ]
+
+        try await slow.start(prompt: "Star count", locale: "ru-RU")
+        await waitUntil { slow.record(prompt: "Star count")?.status == .queued }
+
+        let cancelled = try await slow.cancel(jobID: apiJobID)
+        XCTAssertEqual(cancelled.status, .cancelled)
+        XCTAssertFalse(cancelled.isOpen)
+        XCTAssertFalse(cancelled.isPolling)
+
+        let request = try XCTUnwrap(transport.requests.first { $0.url?.path.hasSuffix("/cancel") == true })
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(
+            request.url?.path,
+            "/v1/jobs/\(apiJobID.uuidString.lowercased())/cancel"
+        )
+        XCTAssertEqual(
+            transport.requests.filter { $0.url?.path.hasSuffix("/cancel") == true }.count,
+            1
+        )
+    }
+
     func testPaymentRequiredDropsTheSavedAttempt() async {
         let body = """
         {"error":{"code":"PAYMENT_REQUIRED","message":"The account balance is too low.","balance":0,"required":1}}
@@ -1212,6 +1249,53 @@ final class GeneratedMetricAdapterTests: XCTestCase {
         queued.status = .queued
         queued.result = nil
         XCTAssertNil(GeneratedMetricAdapter.metric(from: queued))
+    }
+
+    func testAuthRequiredDraftIsAMetricWithoutAValue() throws {
+        let authRequiredDraftJSON = """
+        {
+          "jobId": "80d9fc21-3e2d-41b6-93ec-0d5474cb0758",
+          "status": "failed",
+          "prompt": "погода в Москве",
+          "createdAt": "2026-11-08T12:00:00.000Z",
+          "error": {"code": "AUTH_REQUIRED", "message": "The source responds only with a key."},
+          "requirement": {"kind": "api_key", "text": "Get a key from the provider.", "url": "https://openweathermap.org/api"},
+          "draft": {
+            "validated": false,
+            "metric": {
+              "id": "b3c1c2e0-7c2a-4e0a-9a1a-6c1e0b7a1111",
+              "title": "Weather",
+              "measure": "°C",
+              "type": "json",
+              "resultKind": "content",
+              "interval": 21600,
+              "request": {"url": "https://api.openweathermap.org/data/2.5/weather", "method": "GET", "headers": {}},
+              "formatter": {"format": "none"},
+              "rules": {"type": "none", "parseRules": "main.temp", "caseSensitive": false}
+            }
+          }
+        }
+        """
+        let job = try Self.decoder.decode(BuilderAPI.Job.self, from: Data(authRequiredDraftJSON.utf8))
+        XCTAssertTrue(GeneratedMetricAdapter.needsAuthorization(job))
+        let metric = try XCTUnwrap(GeneratedMetricAdapter.metric(from: job))
+
+        XCTAssertEqual(metric.title, "Weather")
+        XCTAssertEqual(metric.measure, "°C")
+        XCTAssertEqual(metric.result, "")
+        XCTAssertFalse(metric.resultWithError)
+        XCTAssertEqual(metric.request?.url.absoluteString, "https://api.openweathermap.org/data/2.5/weather")
+
+        var withoutDraft = job
+        withoutDraft.draft = nil
+        XCTAssertFalse(GeneratedMetricAdapter.needsAuthorization(withoutDraft))
+        XCTAssertNil(GeneratedMetricAdapter.metric(from: withoutDraft))
+
+        var otherFailure = job
+        otherFailure.error = BuilderAPI.Failure(code: "NOT_FOUND", message: "No source", balance: nil, required: nil)
+        otherFailure.requirement = nil
+        XCTAssertFalse(GeneratedMetricAdapter.needsAuthorization(otherFailure))
+        XCTAssertNil(GeneratedMetricAdapter.metric(from: otherFailure))
     }
 
     private static let decoder: JSONDecoder = {

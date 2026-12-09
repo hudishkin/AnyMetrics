@@ -78,6 +78,7 @@ extension GenerateMetricView {
                     guard epoch == self.draftEpoch else { return }
                     guard let current = await state() else { return }
                     guard let example = current.examples.first(where: { $0.id == id }) else { return }
+                    AnalyticsEvents.generateExampleSelected(exampleID: id)
                     await updater {
                         guard epoch == self.draftEpoch else { return }
                         $0.draft = example.title
@@ -99,6 +100,13 @@ extension GenerateMetricView {
                     }
                     if let jobID = current.jobID,
                        GenerationJobService.shared.record(jobID: jobID)?.status == .needsInput {
+                        let isEdit = current.sourceMetric != nil
+                        AnalyticsEvents.generatePromptSubmitted(
+                            isEdit: isEdit,
+                            isFollowup: true,
+                            promptLength: text.count
+                        )
+                        AnalyticsEvents.generateAnswerSent(promptLength: text.count, isEdit: isEdit)
                         await updater {
                             $0.draft = ""
                             $0.userLines.append(text)
@@ -118,6 +126,11 @@ extension GenerateMetricView {
                         }
                         return
                     }
+                    AnalyticsEvents.generatePromptSubmitted(
+                        isEdit: current.sourceMetric != nil,
+                        isFollowup: false,
+                        promptLength: text.count
+                    )
                     await updater {
                         $0.draft = ""
                         $0.userLines = [text]
@@ -142,6 +155,10 @@ extension GenerateMetricView {
                         await updater { $0.jobID = jobID }
                         await AuthSession.shared.refreshAccount()
                     } catch let error as BuilderAPI.ClientError where error.failure?.code == "PAYMENT_REQUIRED" {
+                        AnalyticsEvents.generateBlockedNoCredits(
+                            balance: error.failure?.balance,
+                            required: error.failure?.required
+                        )
                         await updater {
                             $0.userLines = []
                             $0.draft = text
@@ -163,9 +180,32 @@ extension GenerateMetricView {
                         }
                     }
                 }
+            case .cancel:
+                draftEpoch += 1
+                Task { @MainActor in
+                    guard let current = await state() else { return }
+                    if let jobID = current.jobID {
+                        _ = try? await GenerationJobService.shared.cancel(jobID: jobID)
+                    }
+                    await updater {
+                        $0.draft = ""
+                        $0.jobID = nil
+                        $0.userLines = []
+                        $0.isAnswering = false
+                        $0.generationError = nil
+                        $0.sourceMetric = nil
+                        $0.idempotencyKey = UUID().uuidString.lowercased()
+                    }
+                }
             case .reset:
                 draftEpoch += 1
                 Task { @MainActor in
+                    guard let current = await state() else { return }
+                    if let jobID = current.jobID,
+                       let record = GenerationJobService.shared.record(jobID: jobID),
+                       record.isOpen {
+                        _ = try? await GenerationJobService.shared.cancel(jobID: jobID)
+                    }
                     await updater {
                         $0.draft = ""
                         $0.jobID = nil

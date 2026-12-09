@@ -1,0 +1,13 @@
+appId: app.anymetrics.AnyMetrics
+name: Dashboard — empty after skip
+tags:
+  - smoke
+  - dashboard
+---
+- runFlow: helpers/skip_onboarding.yaml
+- assertVisible:
+    id: "dashboard.empty"
+- assertVisible:
+    id: "main.profile"
+- assertVisible:
+    id: "main.info"

@@ -1,0 +1,15 @@
+appId: app.anymetrics.AnyMetrics
+name: Gallery — open Import
+tags:
+  - smoke
+  - gallery
+---
+- runFlow: helpers/skip_onboarding.yaml
+- tapOn:
+    id: "main.add"
+- assertVisible:
+    id: "catalog.import"
+- tapOn:
+    id: "catalog.import"
+- assertVisible:
+    id: "import.root"

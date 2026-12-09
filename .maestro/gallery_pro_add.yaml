@@ -1,0 +1,33 @@
+appId: app.anymetrics.AnyMetrics
+name: Gallery — Pro metric adds for Pro user
+tags:
+  - smoke
+  - gallery
+  - pro
+---
+- runFlow: helpers/signed_in_pro.yaml
+- runFlow: helpers/wait_account_pro.yaml
+- tapOn:
+    id: "main.add"
+- tapOn:
+    id: "catalog.tab.gallery"
+- scrollUntilVisible:
+    element:
+      id: "catalog.metric.add.2199d6b2-9bbf-573a-9fca-8c0d01ce4f5b"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- tapOn:
+    id: "catalog.metric.add.2199d6b2-9bbf-573a-9fca-8c0d01ce4f5b"
+- extendedWaitUntil:
+    visible:
+      id: "catalog.metric.remove.2199d6b2-9bbf-573a-9fca-8c0d01ce4f5b"
+    timeout: 15000
+- assertNotVisible:
+    id: "topup.root"
+- assertNotVisible: "Select method"
+- swipe:
+    direction: DOWN
+    duration: 400
+- assertVisible:
+    id: "dashboard.metric.2199d6b2-9bbf-573a-9fca-8c0d01ce4f5b"

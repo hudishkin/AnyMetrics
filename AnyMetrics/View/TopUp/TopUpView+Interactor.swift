@@ -15,15 +15,18 @@ extension TopUpView {
         let initialState: VState
 
         private let store: CreditProductLoading
+        private let source: String
         private var generation = 0
 
         init(
             balance: Int,
             paid: Bool,
             mode: PurchaseMode = .credits,
+            source: String = AnalyticsEvents.PaywallSource.profile,
             store: CreditProductLoading = StoreKitCreditStore()
         ) {
             self.store = store
+            self.source = source
             initialState = VState(balance: balance, paid: paid, mode: mode)
         }
 
@@ -37,8 +40,14 @@ extension TopUpView {
             case .load:
                 Task { await self.load(state: state, updater: updater) }
             case .setMode(let mode):
+                AnalyticsEvents.paywallModeChanged(mode: mode.rawValue, source: source)
                 Task { await updater { $0.mode = mode } }
             case .selectCredit(let id):
+                AnalyticsEvents.paywallProductSelected(
+                    productID: id,
+                    kind: AnalyticsEvents.PurchaseKind.credits,
+                    source: source
+                )
                 Task { await updater { $0.selectedCreditID = id } }
             case .purchase:
                 Task { await self.purchase(productID: nil, state: state, updater: updater) }
@@ -76,6 +85,10 @@ extension TopUpView {
                 guard isCurrent(token) else { return }
                 if let recovered {
                     remember(recovered)
+                    AnalyticsEvents.purchaseRecovered(
+                        productID: recovered.productId,
+                        credits: CreditCatalog.credits(for: recovered.productId)
+                    )
                 }
                 _ = await AuthSession.shared.refreshAccount()
                 let pro = isPro
@@ -104,6 +117,7 @@ extension TopUpView {
                     $0.isLoading = false
                     $0.loadFailed = true
                 }
+                AnalyticsEvents.paywallProductsFailed(source: source, error: error)
                 notifications.send(.error(ErrorMessageFormatter.message(for: error)))
             }
         }
@@ -124,6 +138,14 @@ extension TopUpView {
                 productID = current.selectedSubscriptionID
             }
             guard let productID else { return }
+            let kind = purchaseKind(for: productID, mode: current.mode)
+            let isMember = CreditCatalog.isMember(productID)
+            AnalyticsEvents.purchaseStarted(
+                productID: productID,
+                kind: kind,
+                isMember: isMember,
+                source: source
+            )
             let token = nextGeneration()
             await updater { $0.isPurchasing = true }
             do {
@@ -159,22 +181,47 @@ extension TopUpView {
                         to: &$0
                     )
                 }
+                let pricing = pricing(for: productID, in: current)
+                AnalyticsEvents.purchaseSucceeded(
+                    productID: productID,
+                    kind: kind,
+                    credits: CreditCatalog.credits(for: productID),
+                    isMember: isMember,
+                    source: source,
+                    value: pricing?.price,
+                    currency: pricing?.currency,
+                    transactionID: result.transactionId
+                )
                 ImpactHelper.success()
                 notifications.send(.purchased)
             } catch CreditPurchaseError.cancelled {
                 guard isCurrent(token) else { return }
                 await updater { $0.isPurchasing = false }
+                AnalyticsEvents.purchaseCancelled(productID: productID, kind: kind, source: source)
             } catch CreditPurchaseError.pending {
                 guard isCurrent(token) else { return }
                 await updater { $0.isPurchasing = false }
+                AnalyticsEvents.purchasePending(productID: productID, kind: kind, source: source)
                 notifications.send(.error(AnyMetricsStrings.TopUp.pending))
             } catch CreditPurchaseError.unavailable {
                 guard isCurrent(token) else { return }
                 await updater { $0.isPurchasing = false }
+                AnalyticsEvents.purchaseFailed(
+                    productID: productID,
+                    kind: kind,
+                    source: source,
+                    error: CreditPurchaseError.unavailable
+                )
                 notifications.send(.error(AnyMetricsStrings.TopUp.unavailable))
             } catch {
                 guard isCurrent(token) else { return }
                 await updater { $0.isPurchasing = false }
+                AnalyticsEvents.purchaseFailed(
+                    productID: productID,
+                    kind: kind,
+                    source: source,
+                    error: error
+                )
                 notifications.send(.error(ErrorMessageFormatter.message(for: error)))
             }
         }
@@ -185,6 +232,7 @@ extension TopUpView {
             updater: @escaping StateUpdater<S>
         ) async {
             guard let current = await state(), !current.isPurchasing else { return }
+            AnalyticsEvents.restoreStarted(source: source)
             let token = nextGeneration()
             await updater { $0.isPurchasing = true }
             do {
@@ -210,18 +258,30 @@ extension TopUpView {
                     $0.isPurchasing = false
                 }
                 ImpactHelper.success()
-                if result != nil || nowPro {
+                let restored = result != nil || nowPro
+                AnalyticsEvents.restoreCompleted(
+                    result: restored
+                        ? AnalyticsEvents.RestoreResult.restored
+                        : AnalyticsEvents.RestoreResult.nothing,
+                    source: source
+                )
+                if restored {
                     notifications.send(.purchased)
                 }
             } catch {
                 guard isCurrent(token) else { return }
                 await updater { $0.isPurchasing = false }
+                AnalyticsEvents.restoreCompleted(
+                    result: AnalyticsEvents.RestoreResult.failed,
+                    source: source
+                )
                 notifications.send(.error(ErrorMessageFormatter.message(for: error)))
             }
         }
 
         @MainActor
         private func manageSubscription() async {
+            AnalyticsEvents.subscriptionManageOpened(source: AnalyticsEvents.SubscriptionManageSource.paywall)
             guard let scene = UIApplication.shared.connectedScenes
                 .compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive })
@@ -265,6 +325,29 @@ extension TopUpView {
                 account.subscription = subscription
             }
             AuthSession.shared.remember(account)
+        }
+
+        private func purchaseKind(for productID: String, mode: PurchaseMode) -> String {
+            if SubscriptionCatalog.contains(productID) {
+                return AnalyticsEvents.PurchaseKind.subscription
+            }
+            if CreditCatalog.credits(for: productID) != nil {
+                return AnalyticsEvents.PurchaseKind.credits
+            }
+            return mode == .subscription
+                ? AnalyticsEvents.PurchaseKind.subscription
+                : AnalyticsEvents.PurchaseKind.credits
+        }
+
+        private func pricing(for productID: String, in state: VState) -> (price: Decimal, currency: String)? {
+            let credits = state.offers + state.memberOffers + state.regularOffers
+            if let offer = credits.first(where: { $0.id == productID }) {
+                return (offer.price, offer.currencyCode)
+            }
+            if let offer = state.subscriptions.first(where: { $0.id == productID }) {
+                return (offer.price, offer.currencyCode)
+            }
+            return nil
         }
 
         private func nextGeneration() -> Int {

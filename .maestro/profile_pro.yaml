@@ -1,0 +1,17 @@
+appId: app.anymetrics.AnyMetrics
+name: Profile — Pro account
+tags:
+  - smoke
+  - profile
+  - pro
+---
+- runFlow: helpers/signed_in_pro.yaml
+- runFlow: helpers/wait_account_pro.yaml
+- tapOn:
+    id: "main.profile"
+- extendedWaitUntil:
+    visible: "Manage Pro"
+    timeout: 15000
+- assertVisible: "Pro"
+- assertNotVisible: "Select method"
+- assertNotVisible: "Unlock Pro features"

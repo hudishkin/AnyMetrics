@@ -164,6 +164,10 @@ struct MetricView: View {
             MetricContentView(metric: metric)
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(metric.title)
+        .accessibilityIdentifier("dashboard.metric.\(metric.id.uuidString.lowercased())")
         .sheet(isPresented: $showActionMenu, onDismiss: performPendingAction) {
             MetricActionsMenuView(
                 onRefresh: {
@@ -206,9 +210,15 @@ struct MetricView: View {
             }
         }
         .onChange(of: showHistory) { presented in
+            if presented {
+                AnalyticsEvents.metricHistoryOpened()
+            }
             onOverlayChange?(presented || showActionMenu || showConfirmationDelete || showAnalytics)
         }
         .onChange(of: showAnalytics) { presented in
+            if presented {
+                AnalyticsEvents.metricAnalyticsOpened()
+            }
             onOverlayChange?(presented || showActionMenu || showConfirmationDelete || showHistory)
         }
         .alert(

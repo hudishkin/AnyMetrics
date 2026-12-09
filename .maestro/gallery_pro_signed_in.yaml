@@ -1,0 +1,28 @@
+appId: app.anymetrics.AnyMetrics
+name: Gallery — locked Pro opens TopUp while signed in
+tags:
+  - smoke
+  - gallery
+  - authenticated
+  - topup
+---
+# Assumes the Maestro test user is Free (not Pro).
+- runFlow: helpers/signed_in.yaml
+- runFlow: helpers/wait_account.yaml
+- tapOn:
+    id: "main.add"
+- tapOn:
+    id: "catalog.tab.gallery"
+- scrollUntilVisible:
+    element:
+      id: "catalog.metric.add.2199d6b2-9bbf-573a-9fca-8c0d01ce4f5b"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- tapOn:
+    id: "catalog.metric.add.2199d6b2-9bbf-573a-9fca-8c0d01ce4f5b"
+- extendedWaitUntil:
+    visible:
+      id: "topup.root"
+    timeout: 20000
+- assertNotVisible: "Select method"

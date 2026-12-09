@@ -28,6 +28,7 @@ extension GenerateMetricView {
         case selectExample(String)
         case setSourceMetric(BuilderAPI.MetricInput?)
         case send(String)
+        case cancel
         case reset
     }
 

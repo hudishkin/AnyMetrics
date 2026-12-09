@@ -14,6 +14,11 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
         guard !isPreview else { return true }
 
+#if DEBUG
+        // Before any SwiftUI `.task` / gallery gate: Maestro clearState + launch args land here.
+        MaestroSessionSeed.applyIfNeeded()
+#endif
+
         FirebaseApp.configure()
         // The flag is persisted on device, so release builds must re-enable it explicitly.
 #if DEBUG

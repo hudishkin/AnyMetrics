@@ -13,11 +13,14 @@ extension GalleryView {
         var body: some View {
             let description = metric.description.flatMap { $0.isEmpty ? nil : $0 }
 
+            let metricID = metric.id.uuidString.lowercased()
+
             return ZStack(alignment: .topTrailing) {
                 VStack(alignment: .leading, spacing: Constants.itemContentSpacing) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(metric.title)
                             .font(Constants.itemTitleFont)
+                            .accessibilityIdentifier("catalog.metric.title.\(metricID)")
                         if metric.pro || metric.lock {
                             proTag
                         }
@@ -57,7 +60,10 @@ extension GalleryView {
                     .modifier(GalleryRemoveButtonChrome())
                     .contentShape(.interaction, Circle())
                     .offset(Constants.itemButtonOffset)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isButton)
                     .accessibilityLabel(AnyMetricsStrings.Gallery.Button.unsubscribe)
+                    .accessibilityIdentifier("catalog.metric.remove.\(metricID)")
                 } else {
 
                     Button {
@@ -76,7 +82,10 @@ extension GalleryView {
                     .modifier(GalleryAddButtonChrome())
                     .contentShape(.interaction, Circle())
                     .offset(Constants.itemButtonOffset)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isButton)
                     .accessibilityLabel(AnyMetricsStrings.Gallery.Button.subscribe)
+                    .accessibilityIdentifier("catalog.metric.add.\(metricID)")
 
                 }
 

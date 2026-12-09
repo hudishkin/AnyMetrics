@@ -79,6 +79,8 @@ final class PreviewCreditStore: CreditProductLoading {
             id: "app.anymetrics.pro.monthly",
             displayName: "Pro",
             displayPrice: "$4.99",
+            price: Decimal(string: "4.99") ?? 4.99,
+            currencyCode: "USD",
             period: .month
         )
     ]

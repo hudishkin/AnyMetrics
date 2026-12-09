@@ -98,7 +98,8 @@ struct MetricFormView: View {
                 } label: {
                     PrimaryActionButton(
                         title: AnyMetricsStrings.Addmetric.Button.next,
-                        isEnabled: enableNextButton()
+                        isEnabled: enableNextButton(),
+                        accessibilityIdentifier: "metric.form.next"
                     ) {
                         showNext = true
                         let step = goesToDisplay ? AnalyticsEvents.FormStep.display : AnalyticsEvents.FormStep.value

@@ -12,6 +12,7 @@ struct AnyMetricsApp: App {
             MainView()
                 .task {
                     guard !isPreview else { return }
+                    // Session seed runs earlier in AppDelegate (DEBUG).
                     await AuthSession.shared.restore()
                     await GenerationJobService.shared.resume()
                 }
