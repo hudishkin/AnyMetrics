@@ -2,7 +2,7 @@
 
 **Effective date:** December 9, 2026
 
-AnyMetrics is a free, open-source iOS app by Semen Khudyshkin. This policy explains what data the app handles and where it goes. The source code is public, so every statement here can be checked.
+AnyMetrics is an open-source iOS app by Semen Khudyshkin. This policy explains what data the app handles and where it goes. The source code is public, so every statement here can be checked.
 
 ## Short version
 
@@ -16,7 +16,7 @@ AnyMetrics is a free, open-source iOS app by Semen Khudyshkin. This policy expla
 
 - **Account data** — only if you sign in: your account ID from Apple, Google or GitHub, and your name and email if the provider shares them. Used to create and identify your account and to show it on the Profile screen.
 - **AI generation input** — only when you use AI generation: the description you type, your device language and your answers to follow-up questions. Used to build the metric you asked for.
-- **Purchase data** — only when you buy credits: Apple's signed transaction. Used to add credits to your account. Payment details stay with Apple.
+- **Purchase data** — only when you buy credits or a Pro subscription: Apple's signed transaction. Used to add credits or Pro access to your account. Payment details stay with Apple.
 - **Usage analytics and crash reports** — anonymous events and crash data sent to Google Firebase. Used to fix bugs and improve the app.
 
 Nothing else is collected. Metrics, URLs, headers, API keys and responses are not collected.
