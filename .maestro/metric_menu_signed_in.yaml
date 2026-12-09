@@ -1,0 +1,88 @@
+appId: app.anymetrics.AnyMetrics
+name: Metric — menu actions while signed in
+tags:
+  - smoke
+  - metric
+  - authenticated
+---
+- runFlow: helpers/signed_in.yaml
+- runFlow: helpers/wait_account.yaml
+- runFlow: helpers/add_picture_of_day.yaml
+
+# Free actions still work with a session.
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.refresh"
+- assertVisible:
+    id: "dashboard.metric.81c8a603-e56e-486f-8a81-b7ef404482ec"
+
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.copy"
+- assertVisible:
+    id: "dashboard.metric.81c8a603-e56e-486f-8a81-b7ef404482ec"
+
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.history"
+- extendedWaitUntil:
+    visible:
+      id: "history.root"
+    timeout: 10000
+# Retention settings open without Pro; longer periods need Pro on Save.
+- tapOn:
+    id: "history.more"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible:
+      id: "history.retention"
+    timeout: 10000
+- tapOn: "Close"
+- tapOn:
+    id: "history.close"
+- assertVisible:
+    id: "dashboard.metric.81c8a603-e56e-486f-8a81-b7ef404482ec"
+
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.duplicate"
+- assertVisible:
+    id: "dashboard.metric.81c8a603-e56e-486f-8a81-b7ef404482ec"
+
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.editRequest"
+- extendedWaitUntil:
+    visible:
+      id: "metric.form.request"
+    timeout: 10000
+- tapOn: "Close"
+
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.editTheme"
+- extendedWaitUntil:
+    visible:
+      id: "metric.form.display"
+    timeout: 10000
+- tapOn: "Close"
+
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.export"
+- extendedWaitUntil:
+    visible:
+      id: "metric.export.root"
+    timeout: 10000
+- tapOn: "Close"
+
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.share"
+- extendedWaitUntil:
+    visible:
+      id: "metric.share.root"
+    timeout: 10000
+- swipe:
+    direction: DOWN
+    duration: 400

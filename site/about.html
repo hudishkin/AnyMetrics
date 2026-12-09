@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-MFH529ZG"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
+  <title>About AnyMetrics — turn any API into an iPhone widget</title>
+  <meta name="description" content="AnyMetrics is a free, open-source iPhone app that turns any HTTP API, JSON service or web page into a live Home Screen widget.">
+  <meta name="theme-color" content="#141414">
+  <link rel="icon" href="favicon.ico" sizes="32x32">
+  <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <script>
+    (function () {
+      var theme = null;
+      try { theme = localStorage.getItem("theme"); } catch (error) {}
+      document.documentElement.dataset.theme = theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="index.html">
+        <img src="icon.png" width="36" height="36" alt="">
+        AnyMetrics
+      </a>
+      <nav>
+        <a href="https://github.com/hudishkin/AnyMetricsGallery">Gallery</a>
+        <a href="https://github.com/hudishkin/AnyMetrics">GitHub</a>
+        <button class="theme-toggle" type="button" role="switch" aria-checked="true" aria-label="Dark theme">
+          <span class="theme-sun" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></span>
+          <span class="theme-moon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
+        </button>
+      </nav>
+    </header>
+
+    <main>
+      <article class="legal">
+        <h1>AnyMetrics</h1>
+        <p class="kicker">Turn any API into an iPhone widget</p>
+        <p>AnyMetrics is a free, open-source iPhone app that shows numbers from your own services right on your Home Screen or Lock Screen. Point it at a REST API, a JSON service or a web page, pick the value you care about — uptime, open issues, downloads, sales, a price, a build status — and AnyMetrics keeps it up to date in a widget. No code, no ads, and no account is needed to create widgets.</p>
+        <p><a href="https://apps.apple.com/us/app/anymetrics/id1609900961">Download AnyMetrics on the App Store</a></p>
+
+        <h2>How it works</h2>
+        <ol>
+          <li><strong>Describe the request.</strong> Enter a URL, HTTP method, headers and body. The request is sent directly from your iPhone to that endpoint.</li>
+          <li><strong>Pick the value.</strong> Extract it with a path for JSON, CSV, XML and feeds, a CSS selector for HTML, or use the HTTP status code.</li>
+          <li><strong>Add the widget.</strong> Pin the metric to your Home Screen or Lock Screen. It refreshes on a schedule, and the app keeps a history of values.</li>
+        </ol>
+
+        <h2>Features</h2>
+        <ul>
+          <li>Gallery of ready-made metrics for popular public APIs.</li>
+          <li>AI generation: describe what you want to track in plain words, and AnyMetrics builds the request for you.</li>
+          <li>Value history and charts for every metric.</li>
+          <li>Share or export metrics as images or JSON files.</li>
+          <li>Your metrics, URLs and API keys stay on your device.</li>
+        </ul>
+
+        <h2 id="google-sign-in">Accounts and Sign in with Google</h2>
+        <p>Widgets and the Gallery work without an account. An account is needed only for AI generation, so that generation credits can be linked to you. You can sign in with Apple, Google or GitHub.</p>
+        <p>When you choose Sign in with Google, AnyMetrics requests only the <code>openid</code>, <code>email</code> and <code>profile</code> scopes. It uses your Google account ID, name and email address solely to create and identify your AnyMetrics account and to show them on the Profile screen. AnyMetrics does not access Gmail, Drive, Contacts, Calendar or any other Google data, does not sell or share Google user data, and does not use it to train AI models.</p>
+        <p>AI generation in AnyMetrics creates metric definitions from text; it does not generate images. AnyMetrics does not use Google APIs to create images of any kind, including non-consensual intimate imagery.</p>
+        <p>You can delete your account in the app at any time (Profile → ⋯ → Delete account). Details are in the <a href="privacy.html#google-user-data">Privacy Policy</a>.</p>
+
+        <h2>Developer and contact</h2>
+        <p>AnyMetrics is developed by Semen Khudyshkin. The source code is open on <a href="https://github.com/hudishkin/AnyMetrics">GitHub</a> under the MIT License. Questions and data requests: <a href="mailto:anymetrics.app@gmail.com">anymetrics.app@gmail.com</a>.</p>
+      </article>
+    </main>
+
+    <footer>
+      <p>MIT · <a href="mailto:anymetrics.app@gmail.com">anymetrics.app@gmail.com</a></p>
+      <p>
+        <a href="about.html">About</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+        <a href="https://github.com/hudishkin/AnyMetrics">GitHub</a>
+      </p>
+    </footer>
+  </div>
+  <script src="theme.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+appId: app.anymetrics.AnyMetrics
+---
+# Requires MAESTRO_SESSION_TOKEN and MAESTRO_USER_ID in the environment
+# (see .env.example). Seeds Keychain via Debug launch args on the same launch
+# as clearState.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      hasCompletedOnboarding: "NO"
+      hideWidgetInstructions: "YES"
+      maestroSessionToken: ${MAESTRO_SESSION_TOKEN}
+      maestroUserID: ${MAESTRO_USER_ID}
+- assertVisible:
+    id: "onboarding.skip"
+- tapOn:
+    id: "onboarding.skip"
+- assertVisible:
+    id: "main.add"

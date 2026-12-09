@@ -119,6 +119,8 @@ struct MetricExportOptionsView: View {
         .padding(.top, Constants.topPadding)
         .padding(.bottom, Constants.bottomPadding)
         .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("metric.export.root")
         .background(
             GeometryReader { proxy in
                 Color.clear

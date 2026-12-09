@@ -46,6 +46,7 @@
 "metric.actions.delete-message" = "This metric will be deleted and can't be restored. You can save it as JSON.";
 "metric.actions.duplicate" = "Duplicate";
 "metric.actions.confirmDelete" = "Delete metric";
+"metric.widget-missing" = "No widget for this metric. Values are collected on a schedule only while a widget shows it. Until then, history updates only when you open the app.";
 "metric.history.title" = "History";
 "metric.history.today" = "Today";
 "metric.history.empty" = "No changes this day";

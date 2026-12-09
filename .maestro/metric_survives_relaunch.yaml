@@ -1,0 +1,17 @@
+appId: app.anymetrics.AnyMetrics
+name: Metric — survives relaunch
+tags:
+  - smoke
+  - metric
+---
+- runFlow: helpers/skip_onboarding.yaml
+- runFlow: helpers/add_picture_of_day.yaml
+- launchApp:
+    arguments:
+      hideWidgetInstructions: "YES"
+- extendedWaitUntil:
+    visible:
+      id: "dashboard.metric.81c8a603-e56e-486f-8a81-b7ef404482ec"
+    timeout: 20000
+- assertNotVisible:
+    id: "dashboard.empty"

@@ -1,0 +1,34 @@
+appId: app.anymetrics.AnyMetrics
+name: Generate — example against stage API
+tags:
+  - smoke
+  - generate
+  - stage
+  - authenticated
+---
+- runFlow: helpers/signed_in.yaml
+- tapOn:
+    id: "main.add"
+- tapOn:
+    id: "catalog.generateByAI"
+- assertVisible:
+    id: "generate.robot"
+- assertVisible:
+    id: "generate.example.bitcoin"
+- tapOn:
+    id: "generate.example.bitcoin"
+- assertVisible:
+    id: "generate.send"
+- tapOn:
+    id: "generate.send"
+- extendedWaitUntil:
+    visible:
+      id: "generate.cancel"
+    timeout: 20000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "generate.job.ready"
+    timeout: 90000
+- assertVisible:
+    id: "generate.add"

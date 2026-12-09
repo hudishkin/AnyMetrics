@@ -349,6 +349,171 @@ private struct SpeechBubbleShape: Shape {
     }
 }
 
+/// Choice chip inside a robot bubble. One look for Generate and previews.
+struct SpeechBubbleOptionCard: View {
+    var title: String
+    var subtitle: String? = nil
+    var symbolName: String = "globe"
+    var subtitleLineLimit: Int = 1
+    var isDisabled: Bool = false
+    var selectAccessibilityIdentifier: String? = nil
+    var previewAccessibilityIdentifier: String? = nil
+    var previewAccessibilityLabel: String? = nil
+    var onSelect: (() -> Void)? = nil
+    var onPreview: (() -> Void)? = nil
+
+    private var showsPreview: Bool { onPreview != nil }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Button {
+                onSelect?()
+            } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    icon
+                    labels
+                }
+                .padding(.leading, 12)
+                .padding(.vertical, 12)
+                .padding(.trailing, showsPreview ? 4 : 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(SpeechBubbleOptionPressStyle(scale: 0.98))
+            .disabled(isDisabled || onSelect == nil)
+            .modifier(OptionalAccessibilityIdentifier(selectAccessibilityIdentifier))
+
+            if let onPreview {
+                Button(action: onPreview) {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundColor(Style.secondary)
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(SpeechBubbleOptionPressStyle(scale: 0.97))
+                .disabled(isDisabled)
+                .padding(.trailing, 8)
+                .modifier(OptionalAccessibilityIdentifier(previewAccessibilityIdentifier))
+                .modifier(OptionalAccessibilityLabel(previewAccessibilityLabel))
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Style.chipFill)
+        )
+    }
+
+    private var icon: some View {
+        Image(systemName: symbolName)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundColor(Style.secondary)
+            .frame(width: 36, height: 36)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(uiColor: .tertiarySystemFill))
+            )
+            .accessibilityHidden(true)
+    }
+
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(Style.titleFont)
+                .foregroundColor(Style.text)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(Style.subtitleFont)
+                    .foregroundColor(Style.secondary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(subtitleLineLimit)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private enum Style {
+        static let titleFont = Font.system(size: 15, weight: .semibold)
+        static let subtitleFont = Font.system(size: 13, weight: .regular)
+        static let text = AnyMetricsAsset.Assets.baseText.swiftUIColor
+        static let secondary = AnyMetricsAsset.Assets.secondaryText.swiftUIColor
+        static let chipFill = AnyMetricsAsset.Assets.secondaryText.swiftUIColor.opacity(0.12)
+    }
+
+    static func symbolName(forHost host: String?) -> String {
+        guard let host else { return "globe" }
+        let value = host.lowercased()
+        if value.contains("github") { return "chevron.left.forwardslash.chevron.right" }
+        if value.contains("nasa") || value.contains("space") || value.contains("open-notify") {
+            return "moon.stars"
+        }
+        if value.contains("coin") || value.contains("crypto") || value.contains("binance") {
+            return "bitcoinsign.circle"
+        }
+        return "globe"
+    }
+
+    static func displayHost(for url: URL) -> String? {
+        guard let host = url.host?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty else {
+            return nil
+        }
+        if host.hasPrefix("www.") {
+            return String(host.dropFirst(4))
+        }
+        return host
+    }
+}
+
+private struct SpeechBubbleOptionPressStyle: ButtonStyle {
+    var scale: CGFloat
+    @Environment(\.accessibilityReduceMotion)
+    private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72),
+                value: configuration.isPressed
+            )
+    }
+}
+
+private struct OptionalAccessibilityIdentifier: ViewModifier {
+    var identifier: String?
+
+    init(_ identifier: String?) {
+        self.identifier = identifier
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let identifier {
+            content.accessibilityIdentifier(identifier)
+        } else {
+            content
+        }
+    }
+}
+
+private struct OptionalAccessibilityLabel: ViewModifier {
+    var label: String?
+
+    init(_ label: String?) {
+        self.label = label
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let label {
+            content.accessibilityLabel(label)
+        } else {
+            content
+        }
+    }
+}
+
 private struct SpeechBubblePreview: View {
     private let sampleCopy = "Я найду для тебя данные, которые ты хочешь видеть и следить за обновлениями."
 
@@ -395,6 +560,35 @@ private struct SpeechBubblePreview: View {
                         HStack(spacing: 10) {
                             ProgressView()
                             bubbleText("Looking that up")
+                        }
+                    }
+                }
+                sample("With options (Generate)") {
+                    SpeechBubble(side: .topCenter, role: .robot, maxWidth: 280) {
+                        VStack(spacing: 12) {
+                            bubbleText("Which source should I use for this metric?")
+                            VStack(spacing: 8) {
+                                SpeechBubbleOptionCard(
+                                    title: "GitHub stars",
+                                    subtitle: "github.com",
+                                    symbolName: SpeechBubbleOptionCard.symbolName(forHost: "github.com"),
+                                    onSelect: {}
+                                )
+                                SpeechBubbleOptionCard(
+                                    title: "Bitcoin price",
+                                    subtitle: "Live price from the last trade",
+                                    symbolName: SpeechBubbleOptionCard.symbolName(forHost: "binance.com"),
+                                    subtitleLineLimit: 2,
+                                    onSelect: {},
+                                    onPreview: {}
+                                )
+                                SpeechBubbleOptionCard(
+                                    title: "ISS location",
+                                    subtitle: "open-notify.org",
+                                    symbolName: SpeechBubbleOptionCard.symbolName(forHost: "open-notify.org"),
+                                    onSelect: {}
+                                )
+                            }
                         }
                     }
                 }

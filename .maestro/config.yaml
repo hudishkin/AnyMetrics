@@ -1,0 +1,12 @@
+# Runner: ./scripts/maestro.sh local|stage|prod [--all|--auth|--pro|--guest]
+# Free: MAESTRO_SESSION_TOKEN + MAESTRO_USER_ID
+# Pro:  MAESTRO_PRO_SESSION_TOKEN + MAESTRO_PRO_USER_ID
+appId: app.anymetrics.AnyMetrics
+flows:
+  - "onboarding_*.yaml"
+  - "dashboard_*.yaml"
+  - "gallery_*.yaml"
+  - "generate_*.yaml"
+  - "import_*.yaml"
+  - "profile_*.yaml"
+  - "metric_*.yaml"

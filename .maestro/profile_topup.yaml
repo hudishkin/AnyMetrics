@@ -1,0 +1,24 @@
+appId: app.anymetrics.AnyMetrics
+name: Profile — open TopUp while signed in
+tags:
+  - smoke
+  - profile
+  - authenticated
+  - topup
+---
+- runFlow: helpers/signed_in.yaml
+- runFlow: helpers/wait_account.yaml
+- tapOn:
+    id: "main.profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile.topUp"
+    timeout: 20000
+- tapOn:
+    id: "profile.topUp"
+- extendedWaitUntil:
+    visible:
+      id: "topup.root"
+    timeout: 20000
+- assertVisible: "Terms"
+- assertVisible: "Privacy Policy"

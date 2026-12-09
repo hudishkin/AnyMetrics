@@ -9,6 +9,8 @@ struct MetricAnalyticsView: View {
     /// Picker writes the selection immediately. The interactor stores the same period.
     @State
     private var period: MetricAnalyticsPeriod
+    @State
+    private var hasWidget: Bool?
 
     @Environment(\.dismiss)
     private var dismiss
@@ -44,6 +46,10 @@ struct MetricAnalyticsView: View {
                             .foregroundColor(MetricAnalyticsStyle.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
+                        if hasWidget == false {
+                            MetricWidgetMissingNotice()
+                        }
+
                         report
                     }
                     .padding(.horizontal, MetricAnalyticsStyle.padding)
@@ -53,11 +59,16 @@ struct MetricAnalyticsView: View {
             }
             .navigationTitle(AnyMetricsStrings.Metric.Analytics.title)
             .navigationBarTitleDisplayMode(.inline)
+            .accessibilityIdentifier("analytics.root")
+            .onAppear {
+                refreshWidgetPresence()
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(AnyMetricsStrings.Common.close) {
                         dismiss()
                     }
+                    .accessibilityIdentifier("analytics.close")
                 }
             }
         }
@@ -66,6 +77,12 @@ struct MetricAnalyticsView: View {
             guard newPeriod != viewState.state.period else { return }
             ImpactHelper.impactLight()
             viewState.trigger(.selectPeriod(newPeriod))
+        }
+    }
+
+    private func refreshWidgetPresence() {
+        WidgetPresence.isEnabled(for: viewState.state.metric.id) { enabled in
+            hasWidget = enabled
         }
     }
 

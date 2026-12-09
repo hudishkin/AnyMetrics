@@ -1,0 +1,12 @@
+appId: app.anymetrics.AnyMetrics
+---
+# Confirms restore() finished for a seeded session (account UI, not just Keychain).
+- tapOn:
+    id: "main.profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile.topUp"
+    timeout: 20000
+- tapOn: "Close"
+- assertVisible:
+    id: "main.add"

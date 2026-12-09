@@ -184,6 +184,7 @@ struct ProfileAccountView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(AnyMetricsStrings.Profile.topUp)
+        .accessibilityIdentifier("profile.topUp")
     }
 
     private var chevron: some View {

@@ -1,0 +1,26 @@
+appId: app.anymetrics.AnyMetrics
+---
+# Leaves Picture of the Day on the dashboard. Caller must already be past onboarding.
+- tapOn:
+    id: "main.add"
+- assertVisible:
+    id: "catalog.tabs"
+- tapOn:
+    id: "catalog.tab.gallery"
+- scrollUntilVisible:
+    element:
+      id: "catalog.metric.add.81c8a603-e56e-486f-8a81-b7ef404482ec"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: "catalog.metric.add.81c8a603-e56e-486f-8a81-b7ef404482ec"
+- extendedWaitUntil:
+    visible:
+      id: "catalog.metric.remove.81c8a603-e56e-486f-8a81-b7ef404482ec"
+    timeout: 10000
+- swipe:
+    direction: DOWN
+    duration: 400
+- assertVisible:
+    id: "dashboard.metric.81c8a603-e56e-486f-8a81-b7ef404482ec"

@@ -44,6 +44,7 @@ struct TopUpView: View {
 
     var body: some View {
         screen
+            .accessibilityIdentifier("topup.root")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(alignment: .top) {
                 RobotGradientWash(

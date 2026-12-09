@@ -1,0 +1,17 @@
+appId: app.anymetrics.AnyMetrics
+name: Profile — signed-in account
+tags:
+  - smoke
+  - profile
+  - authenticated
+---
+- runFlow: helpers/signed_in.yaml
+- tapOn:
+    id: "main.profile"
+- assertVisible:
+    id: "profile.root"
+- extendedWaitUntil:
+    visible:
+      id: "profile.topUp"
+    timeout: 20000
+- assertNotVisible: "Select method"

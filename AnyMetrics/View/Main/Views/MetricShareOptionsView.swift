@@ -79,6 +79,8 @@ struct MetricShareOptionsView: View {
                 .frame(maxWidth: .infinity)
                 .background(Color(uiColor: .systemBackground))
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("metric.share.root")
         .background(Color(uiColor: .systemBackground))
         .animation(nil, value: shareKind)
         .onChange(of: shareKind) { _ in didCopyCurl = false }

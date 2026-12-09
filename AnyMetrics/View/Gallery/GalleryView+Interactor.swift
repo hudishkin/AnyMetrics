@@ -53,7 +53,8 @@ extension GalleryView {
             case .tapGenerate:
                 Task { @MainActor in
                     await updater {
-                        if AuthSession.shared.isSignedIn {
+                        // Keychain (`hasSession`), not `isSignedIn` — latter lags until restore().
+                        if AuthSession.shared.hasSession {
                             $0.afterSignIn = nil
                             $0.showGenerate = true
                         } else {
@@ -67,7 +68,7 @@ extension GalleryView {
                 Task { @MainActor in
                     AnalyticsEvents.proFeatureLockedTapped(feature: AnalyticsEvents.ProFeature.galleryItem)
                     await updater {
-                        if AuthSession.shared.isSignedIn {
+                        if AuthSession.shared.hasSession {
                             $0.showTopUp = true
                         } else {
                             $0.afterSignIn = .unlockPro

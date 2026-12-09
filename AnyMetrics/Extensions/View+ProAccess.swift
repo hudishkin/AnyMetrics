@@ -56,13 +56,14 @@ private struct RequiresProModifier: ViewModifier {
     }
 
     private func begin() {
-        if session.isSignedIn, isPro {
+        // Keychain (`hasSession`), not `isSignedIn` — latter lags until restore().
+        if session.hasSession, isPro {
             action()
             return
         }
         AnalyticsEvents.proFeatureLockedTapped(feature: source)
         pending = true
-        if !session.isSignedIn {
+        if !session.hasSession {
             showSignIn = true
         } else {
             showTopUp = true
@@ -71,7 +72,7 @@ private struct RequiresProModifier: ViewModifier {
 
     private func finishSignIn() {
         guard pending else { return }
-        guard session.isSignedIn else {
+        guard session.hasSession else {
             pending = false
             return
         }

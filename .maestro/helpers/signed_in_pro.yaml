@@ -1,0 +1,18 @@
+appId: app.anymetrics.AnyMetrics
+---
+# Requires MAESTRO_PRO_SESSION_TOKEN and MAESTRO_PRO_USER_ID (Pro account).
+# Same launch-arg keys as Free; only the .env values differ.
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      hasCompletedOnboarding: "NO"
+      hideWidgetInstructions: "YES"
+      maestroSessionToken: ${MAESTRO_PRO_SESSION_TOKEN}
+      maestroUserID: ${MAESTRO_PRO_USER_ID}
+- assertVisible:
+    id: "onboarding.skip"
+- tapOn:
+    id: "onboarding.skip"
+- assertVisible:
+    id: "main.add"

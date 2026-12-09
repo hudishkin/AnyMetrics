@@ -89,4 +89,6 @@ iOSInjectionProject/
 .cursor/*
 
 .env
+.env.local
+.env.maestro
 generate.sh

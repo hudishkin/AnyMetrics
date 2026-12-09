@@ -302,16 +302,26 @@ struct MainView: View {
         .buttonStyle(.plain)
         .modifier(AddMetricButtonChrome())
         .padding()
+        .accessibilityIdentifier("main.add")
+        .accessibilityLabel(AnyMetricsStrings.Metric.add)
     }
 
     private var aboutButton: some View {
-        headerCircleButton(systemName: "info", accessibilityLabel: AnyMetricsStrings.appName) {
+        headerCircleButton(
+            systemName: "info",
+            accessibilityLabel: AnyMetricsStrings.appName,
+            accessibilityIdentifier: "main.info"
+        ) {
             sheetType = .info
         }
     }
 
     private var profileButton: some View {
-        headerCircleButton(systemName: "person", accessibilityLabel: AnyMetricsStrings.Profile.title) {
+        headerCircleButton(
+            systemName: "person",
+            accessibilityLabel: AnyMetricsStrings.Profile.title,
+            accessibilityIdentifier: "main.profile"
+        ) {
             sheetType = .profile
         }
     }
@@ -319,6 +329,7 @@ struct MainView: View {
     private func headerCircleButton(
         systemName: String,
         accessibilityLabel: String,
+        accessibilityIdentifier: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -331,6 +342,7 @@ struct MainView: View {
         .buttonStyle(.plain)
         .modifier(HeaderButtonChrome())
         .accessibilityLabel(accessibilityLabel)
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 
     private var canPresentReviewPrompt: Bool {

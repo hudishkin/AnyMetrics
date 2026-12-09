@@ -46,6 +46,7 @@
 "metric.actions.delete-message" = "Метрика будет удалена, восстановить её нельзя. Вы можете сохранить её как JSON.";
 "metric.actions.duplicate" = "Дублировать метрику";
 "metric.actions.confirmDelete" = "Да, удалить";
+"metric.widget-missing" = "Для этой метрики нет виджета. Значения собираются по расписанию, только пока метрика стоит в виджете. Без него история обновляется лишь при открытии приложения.";
 "metric.history.title" = "История";
 "metric.history.today" = "Сегодня";
 "metric.history.empty" = "В этот день значение не менялось";

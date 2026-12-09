@@ -1,0 +1,19 @@
+appId: app.anymetrics.AnyMetrics
+name: Metric — Analytics requires sign-in
+tags:
+  - smoke
+  - metric
+  - topup
+---
+- runFlow: helpers/skip_onboarding.yaml
+- runFlow: helpers/add_picture_of_day.yaml
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.analytics"
+- extendedWaitUntil:
+    visible:
+      id: "profile.root"
+    timeout: 15000
+- assertVisible: "Select method"
+- assertNotVisible:
+    id: "analytics.root"

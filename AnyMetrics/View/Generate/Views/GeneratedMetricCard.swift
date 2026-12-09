@@ -33,6 +33,7 @@ struct GeneratedMetricCard: View {
                 }
                 .alignmentGuide(.bottom) { _ in -12 }
             }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("generate.job.ready")
     }
 

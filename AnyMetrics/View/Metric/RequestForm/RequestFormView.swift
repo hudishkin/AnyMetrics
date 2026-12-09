@@ -25,6 +25,7 @@ struct RequestFormView: View {
                     text: binding(for: \.requestUrl, set: VAction.setRequestUrl))
                 .disabled(viewState.state.requestStatus == .loading)
                 .disableAutocorrection(true)
+                .accessibilityIdentifier("metric.form.url")
                 Picker(
                     AnyMetricsStrings.Addmetric.Field.httpMethod,
                     selection: binding(for: \.httpMethodType, set: VAction.setHTTPMethodType)) {
@@ -137,6 +138,7 @@ struct RequestFormView: View {
                     }
                     .disabled(!viewState.state.canMakeRequest)
                     .opacity(opacityRequestButton())
+                    .accessibilityIdentifier("metric.form.makeRequest")
                     Spacer()
                     switch viewState.state.requestStatus {
                     case .error:
@@ -191,6 +193,7 @@ struct RequestFormView: View {
             }
         }
         .navigationTitle(screenTitle)
+        .accessibilityIdentifier("metric.form.request")
         .sheet(isPresented: $showBasisPicker) {
             MetricBasisPickerView(excludingID: currentMetricID) { metric in
                 showBasisPicker = false

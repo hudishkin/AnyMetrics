@@ -1,0 +1,21 @@
+appId: app.anymetrics.AnyMetrics
+name: Onboarding — skip
+tags:
+  - smoke
+  - onboarding
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      hasCompletedOnboarding: "NO"
+- assertVisible:
+    id: "onboarding.skip"
+- assertVisible:
+    id: "onboarding.addWidget"
+- tapOn:
+    id: "onboarding.skip"
+- assertNotVisible:
+    id: "onboarding.skip"
+- assertNotVisible:
+    id: "widgetGuide.title"

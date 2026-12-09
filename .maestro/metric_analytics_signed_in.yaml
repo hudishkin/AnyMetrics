@@ -1,0 +1,22 @@
+appId: app.anymetrics.AnyMetrics
+name: Metric — Analytics requires Pro while signed in
+tags:
+  - smoke
+  - metric
+  - authenticated
+  - topup
+---
+# Assumes the Maestro test user is Free (not Pro). Expect TopUp, not Analytics.
+- runFlow: helpers/signed_in.yaml
+- runFlow: helpers/wait_account.yaml
+- runFlow: helpers/add_picture_of_day.yaml
+- runFlow: helpers/open_metric_menu.yaml
+- tapOn:
+    id: "metric.menu.analytics"
+- extendedWaitUntil:
+    visible:
+      id: "topup.root"
+    timeout: 20000
+- assertNotVisible:
+    id: "analytics.root"
+- assertNotVisible: "Select method"

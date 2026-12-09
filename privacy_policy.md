@@ -1,6 +1,6 @@
 # AnyMetrics Privacy Policy
 
-**Effective date:** November 22, 2026
+**Effective date:** December 9, 2026
 
 AnyMetrics is a free, open-source iOS app by Semen Khudyshkin. This policy explains what data the app handles and where it goes. The source code is public, so every statement here can be checked.
 
@@ -11,6 +11,15 @@ AnyMetrics is a free, open-source iOS app by Semen Khudyshkin. This policy expla
 - With Sign in with Google, AnyMetrics receives only your Google account ID, email and name. It does not access any other Google data and never sells or shares it.
 - The app sends anonymous usage events and crash reports to Google Firebase so I can improve it.
 - No ads, no advertising identifier (IDFA), no selling or sharing of data for marketing.
+
+## Data collected and why
+
+- **Account data** — only if you sign in: your account ID from Apple, Google or GitHub, and your name and email if the provider shares them. Used to create and identify your account and to show it on the Profile screen.
+- **AI generation input** — only when you use AI generation: the description you type, your device language and your answers to follow-up questions. Used to build the metric you asked for.
+- **Purchase data** — only when you buy credits: Apple's signed transaction. Used to add credits to your account. Payment details stay with Apple.
+- **Usage analytics and crash reports** — anonymous events and crash data sent to Google Firebase. Used to fix bugs and improve the app.
+
+Nothing else is collected. Metrics, URLs, headers, API keys and responses are not collected.
 
 ## Data stored on your device
 
@@ -84,6 +93,10 @@ When you share or export a metric, the app creates an image and/or a JSON file a
 
 - [Google Firebase privacy and security](https://firebase.google.com/support/privacy)
 - [Google Privacy Policy](https://policies.google.com/privacy)
+
+## Security
+
+All traffic between the app and the AnyMetrics server uses HTTPS. Session tokens are stored in the iOS Keychain. Access to the server and its database is limited to the developer.
 
 ## Your choices
 

@@ -118,6 +118,7 @@ struct MetricHistoryRetentionSettingsView: View {
             }
             .navigationTitle(AnyMetricsStrings.Metric.History.Retention.title)
             .navigationBarTitleDisplayMode(.inline)
+            .accessibilityIdentifier("history.retention")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(AnyMetricsStrings.Common.close) {

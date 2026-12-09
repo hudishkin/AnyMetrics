@@ -137,7 +137,16 @@ final class AuthSession: ObservableObject {
             isSignedIn = true
             isReady = true
             AnalyticsEvents.syncMonetization(me)
-            try? tokens.save(StoredSession(token: stored.token, userID: me.user.id), serverID: server.id)
+            let refreshed = StoredSession(token: stored.token, userID: me.user.id)
+            try? tokens.save(refreshed, serverID: server.id)
+#if DEBUG
+            MaestroSessionSeed.log(
+                refreshed,
+                serverID: server.id,
+                source: "restore",
+                isPro: me.subscription.pro
+            )
+#endif
         } catch let error as BuilderAPI.ClientError where error.isUnauthorized {
             guard servers.current.id == server.id else {
                 publishCurrent()
@@ -232,10 +241,16 @@ final class AuthSession: ObservableObject {
         let serverID = servers.current.id
         do {
             let session = try await signIn(makeClient())
-            try tokens.save(
-                StoredSession(token: session.token, userID: session.user.id),
-                serverID: serverID
+            let stored = StoredSession(token: session.token, userID: session.user.id)
+            try tokens.save(stored, serverID: serverID)
+#if DEBUG
+            MaestroSessionSeed.log(
+                stored,
+                serverID: serverID,
+                source: "signIn",
+                isPro: session.account.subscription.pro
             )
+#endif
             guard servers.current.id == serverID else {
                 publishCurrent()
                 return session.account

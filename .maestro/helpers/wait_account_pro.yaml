@@ -1,0 +1,12 @@
+appId: app.anymetrics.AnyMetrics
+---
+# Confirms restore() finished and the seeded account is Pro.
+- tapOn:
+    id: "main.profile"
+- extendedWaitUntil:
+    visible: "Manage Pro"
+    timeout: 20000
+- assertNotVisible: "Unlock Pro features"
+- tapOn: "Close"
+- assertVisible:
+    id: "main.add"

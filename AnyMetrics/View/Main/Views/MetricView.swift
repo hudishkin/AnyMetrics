@@ -164,6 +164,10 @@ struct MetricView: View {
             MetricContentView(metric: metric)
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(metric.title)
+        .accessibilityIdentifier("dashboard.metric.\(metric.id.uuidString.lowercased())")
         .sheet(isPresented: $showActionMenu, onDismiss: performPendingAction) {
             MetricActionsMenuView(
                 onRefresh: {

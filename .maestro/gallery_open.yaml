@@ -1,0 +1,19 @@
+appId: app.anymetrics.AnyMetrics
+name: Gallery — open catalog
+tags:
+  - smoke
+  - gallery
+---
+- runFlow: helpers/skip_onboarding.yaml
+- tapOn:
+    id: "main.add"
+- assertVisible:
+    id: "catalog.tabs"
+- assertVisible:
+    id: "catalog.generateByAI"
+- assertVisible:
+    id: "catalog.manual"
+- assertVisible:
+    id: "catalog.import"
+- assertVisible:
+    id: "catalog.personal.empty"

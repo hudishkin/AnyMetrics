@@ -263,7 +263,7 @@ struct RobotLineBubble: View {
                     VStack(spacing: 8) {
                         ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                             optionCard(
-                                option,
+                                for: option,
                                 preview: optionPreviews.first { $0.option == option },
                                 index: index
                             )
@@ -287,115 +287,35 @@ struct RobotLineBubble: View {
         }
     }
 
-    @ViewBuilder
     private func optionCard(
-        _ option: String,
+        for option: String,
         preview: BuilderAPI.QuestionOptionPreview?,
         index: Int
-    ) -> some View {
+    ) -> SpeechBubbleOptionCard {
         let snippet = preview?.snippet?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let hasSnippet = snippet.map { !$0.isEmpty } ?? false
         let previewURL = preview.flatMap { URL(string: $0.url) }
-        let host = previewURL.flatMap(Self.displayHost(for:))
-        let hasPreview = previewURL != nil || hasSnippet
+        let host = previewURL.flatMap(SpeechBubbleOptionCard.displayHost(for:))
+        let hasPreview = preview != nil && (previewURL != nil || hasSnippet)
 
-        HStack(alignment: .center, spacing: 12) {
-            Button {
-                onSelectOption?(option)
-            } label: {
-                HStack(alignment: .center, spacing: 12) {
-                    optionIcon(host: host)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(option)
-                            .font(GenerateMetricView.Constants.chipFont)
-                            .fontWeight(.semibold)
-                            .foregroundColor(GenerateMetricView.Constants.textColor)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        if let snippet, hasSnippet {
-                            Text(snippet)
-                                .font(.system(size: 13, weight: .regular))
-                                .foregroundColor(GenerateMetricView.Constants.secondaryColor)
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        } else if let host {
-                            Text(host)
-                                .font(.system(size: 13, weight: .regular))
-                                .foregroundColor(GenerateMetricView.Constants.secondaryColor)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-                .padding(.leading, 12)
-                .padding(.vertical, 12)
-                .padding(.trailing, hasPreview ? 4 : 12)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(UserBubblePressStyle(scale: 0.98))
-            .disabled(textHidden || onSelectOption == nil)
-            .accessibilityIdentifier("generate.option.\(index)")
-
-            if hasPreview, let preview {
-                Button {
+        return SpeechBubbleOptionCard(
+            title: option,
+            subtitle: hasSnippet ? snippet : host,
+            symbolName: SpeechBubbleOptionCard.symbolName(forHost: host),
+            subtitleLineLimit: hasSnippet ? 2 : 1,
+            isDisabled: textHidden,
+            selectAccessibilityIdentifier: "generate.option.\(index)",
+            previewAccessibilityIdentifier: hasPreview ? "generate.option.preview.\(index)" : nil,
+            previewAccessibilityLabel: hasPreview ? AnyMetricsStrings.Generate.Option.preview : nil,
+            onSelect: onSelectOption.map { action in { action(option) } },
+            onPreview: hasPreview
+                ? {
+                    guard let preview else { return }
                     presentedPreview = OptionPreviewSheetItem(option: option, preview: preview)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 18, weight: .regular))
-                        .foregroundColor(GenerateMetricView.Constants.secondaryColor)
-                        .frame(width: 36, height: 36)
                 }
-                .buttonStyle(UserBubblePressStyle(scale: 0.97))
-                .disabled(textHidden)
-                .padding(.trailing, 8)
-                .accessibilityIdentifier("generate.option.preview.\(index)")
-                .accessibilityLabel(AnyMetricsStrings.Generate.Option.preview)
-            }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(GenerateMetricView.Constants.chipFill)
+                : nil
         )
-    }
-
-    private func optionIcon(host: String?) -> some View {
-        let symbol = Self.optionSymbol(host: host)
-        return Image(systemName: symbol)
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundColor(GenerateMetricView.Constants.secondaryColor)
-            .frame(width: 36, height: 36)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(uiColor: .tertiarySystemFill))
-            )
-            .accessibilityHidden(true)
-    }
-
-    private static func optionSymbol(host: String?) -> String {
-        guard let host else { return "globe" }
-        let value = host.lowercased()
-        if value.contains("github") { return "chevron.left.forwardslash.chevron.right" }
-        if value.contains("nasa") || value.contains("space") || value.contains("open-notify") {
-            return "moon.stars"
-        }
-        if value.contains("coin") || value.contains("crypto") || value.contains("binance") {
-            return "bitcoinsign.circle"
-        }
-        return "globe"
-    }
-
-    private static func displayHost(for url: URL) -> String? {
-        guard let host = url.host?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty else {
-            return nil
-        }
-        if host.hasPrefix("www.") {
-            return String(host.dropFirst(4))
-        }
-        return host
     }
 }
 
@@ -414,7 +334,7 @@ private struct OptionPreviewSheet: View {
     private var dismiss
 
     private var previewURL: URL? { URL(string: preview.url) }
-    private var host: String? { previewURL.flatMap(Self.displayHost(for:)) }
+    private var host: String? { previewURL.flatMap(SpeechBubbleOptionCard.displayHost(for:)) }
     private var snippet: String {
         preview.snippet?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -484,16 +404,6 @@ private struct OptionPreviewSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-    }
-
-    private static func displayHost(for url: URL) -> String? {
-        guard let host = url.host?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty else {
-            return nil
-        }
-        if host.hasPrefix("www.") {
-            return String(host.dropFirst(4))
-        }
-        return host
     }
 }
 
