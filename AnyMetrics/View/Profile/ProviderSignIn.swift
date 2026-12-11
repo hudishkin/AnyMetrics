@@ -293,7 +293,7 @@ private final class WebLoginSession: NSObject, ASWebAuthenticationPresentationCo
                 }
             }
             session.presentationContextProvider = self
-            session.prefersEphemeralWebBrowserSession = true
+            session.prefersEphemeralWebBrowserSession = false
             self.session = session
             if !session.start() {
                 finish(.failure(ProviderSignInError.failed(AnyMetricsStrings.Error.invalidResponse)))

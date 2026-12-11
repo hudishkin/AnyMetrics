@@ -122,73 +122,18 @@ struct RequestFormView: View {
                 Text(AnyMetricsStrings.Addmetric.Section.httpHeaders)
             }
 
-            Section {
-                HStack(alignment: .center) {
-                    Button {
-                        self.viewState.trigger(.makeRequest)
-                    } label: {
-                        HStack {
-                            Constants.requestImage
-                                .font(.system(size: Constants.createNewIcon, weight: .thin))
-                                .foregroundColor(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-                            Text(AnyMetricsStrings.Addmetric.Button.makeRequest)
-                                .font(Constants.mainButtonFont)
-                                .foregroundColor(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-                        }
-                    }
-                    .disabled(!viewState.state.canMakeRequest)
-                    .opacity(opacityRequestButton())
-                    .accessibilityIdentifier("metric.form.makeRequest")
-                    Spacer()
-                    switch viewState.state.requestStatus {
-                    case .error:
+            if showsRequestResult {
+                Section {
+                    if case .error = viewState.state.requestStatus {
                         Text(viewState.state.errorMessage.isEmpty
                              ? AnyMetricsStrings.Common.error
                              : viewState.state.errorMessage)
                             .foregroundColor(AnyMetricsAsset.Assets.red.swiftUIColor)
                             .font(.caption)
-                            .lineLimit(3)
-                            .multilineTextAlignment(.trailing)
-                    case .loading:
-                        ProgressView()
-                    case .success:
-                        Text(AnyMetricsStrings.Common.ok)
-                            .foregroundColor(.green)
-                    case .none:
-                        EmptyView()
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-
-                }
-            } footer: {
-                Group {
-                    if viewState.state.resultKind == .image {
-                        if let data = viewState.state.responseImageData,
-                           let image = UIImage(data: data) {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxHeight: Constants.imagePreviewMaxHeight)
-                                .clipShape(RoundedRectangle(cornerRadius: Constants.imagePreviewCorner, style: .continuous))
-                        }
-                    } else {
-                        Text(viewState.state.response)
-                            .font(Constants.responseFont)
-                            .foregroundColor(AnyMetricsAsset.Assets.secondaryText.swiftUIColor)
-                            .frame(maxHeight: Constants.responseMaxHeight)
-                            .overlay(
-                                Rectangle()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [
-                                                Color(uiColor: .systemGroupedBackground).opacity(0),
-                                                Color(uiColor: .systemGroupedBackground)
-                                            ],
-                                            startPoint: UnitPoint.top,
-                                            endPoint: UnitPoint.bottom
-                                        )
-                                    )
-                            )
-                    }
+                } footer: {
+                    requestResultFooter
                 }
             }
         }
@@ -225,8 +170,41 @@ struct RequestFormView: View {
         }
     }
 
-    private func opacityRequestButton() -> CGFloat {
-        viewState.state.canMakeRequest ? Constants.opacityEnable : Constants.opacityDisable
+    private var showsRequestResult: Bool {
+        if case .error = viewState.state.requestStatus { return true }
+        return !viewState.state.response.isEmpty || viewState.state.responseImageData != nil
+    }
+
+    @ViewBuilder
+    private var requestResultFooter: some View {
+        if viewState.state.resultKind == .image {
+            if let data = viewState.state.responseImageData,
+               let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: Constants.imagePreviewMaxHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: Constants.imagePreviewCorner, style: .continuous))
+            }
+        } else if !viewState.state.response.isEmpty {
+            Text(viewState.state.response)
+                .font(Constants.responseFont)
+                .foregroundColor(AnyMetricsAsset.Assets.secondaryText.swiftUIColor)
+                .frame(maxHeight: Constants.responseMaxHeight)
+                .overlay(
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(uiColor: .systemGroupedBackground).opacity(0),
+                                    Color(uiColor: .systemGroupedBackground)
+                                ],
+                                startPoint: UnitPoint.top,
+                                endPoint: UnitPoint.bottom
+                            )
+                        )
+                )
+        }
     }
 
     private func binding<Value>(
@@ -261,10 +239,7 @@ private extension RequestFormView {
         static let zero: CGFloat = 0
         static let mainButtonFont = Font.body.weight(.semibold)
         static let createNewIcon: CGFloat = 16
-        static let requestImage = Image(systemName: "paperplane")
         static let requestBodyMinHeight: CGFloat = 100
-        static let opacityEnable: CGFloat = 1.0
-        static let opacityDisable: CGFloat = 0.4
         static let responseMaxHeight: CGFloat = 300
         static let imagePreviewMaxHeight: CGFloat = 220
         static let imagePreviewCorner: CGFloat = 12

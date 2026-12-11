@@ -10,6 +10,7 @@
 "dashboard" = "Any Metrics";
 "common.optional" = "Не обяз.";
 "common.close" = "Закрыть";
+"common.cancel" = "Отмена";
 "common.save" = "Сохранить";
 "common.faq" = "FAQ";
 "common.error" = "Ошибка";
@@ -227,6 +228,7 @@
 "addmetric.button.add" = "Добавить метрику";
 "addmetric.button.add-http-header" = "Добавить заголвок";
 "addmetric.button.make-request" = "Выполнить запрос";
+"addmetric.button.continue-with-error" = "Продолжить с ошибкой";
 "addmetric.button.next" = "Далее";
 "addmetric.button.save" = "Сохранить";
 
@@ -245,7 +247,7 @@
 "addmetric.design.redo" = "Вернуть";
 "addmetric.design.plain" = "Без заливки";
 "addmetric.design.custom" = "Свой";
-"addmetric.design.edit-selected" = "Редактировать";
+"addmetric.design.edit-selected" = "Изменить стиль";
 "addmetric.design.edit-design" = "Редактировать дизайн";
 "addmetric.design.open-editor" = "Открыть редактор";
 "addmetric.design.preview" = "Превью";
@@ -505,6 +507,8 @@
 "widget-guide.back" = "Назад";
 "widget-guide.done" = "Понятно";
 "widget-guide.dont-show-again" = "Не показывать больше";
+"widget-guide.banner-title" = "Добавьте виджет на домашний экран";
+"widget-guide.banner-subtitle" = "Метрики видны без открытия приложения, а история обновляется сама.";
 "widget-guide.demo.edit" = "Изменить";
 "widget-guide.demo.add-widget" = "Добавить виджет";
 "widget-guide.demo.edit-widget" = "Изменить виджет";

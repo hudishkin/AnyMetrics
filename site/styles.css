@@ -82,10 +82,18 @@
 
 * { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; }
+html {
+  scroll-behavior: smooth;
+  background: var(--bg);
+}
+
+html:has(body.home) {
+  background: var(--home-bg);
+}
 
 body {
   margin: 0;
+  min-height: 100dvh;
   background: var(--bg);
   color: var(--cream);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
@@ -99,7 +107,7 @@ a { color: inherit; }
 .wrap {
   max-width: 1040px;
   margin: 0 auto;
-  padding: 22px 20px 48px;
+  padding: calc(22px + env(safe-area-inset-top)) 20px calc(48px + env(safe-area-inset-bottom));
 }
 
 header {
@@ -221,6 +229,8 @@ nav a:hover { opacity: 1; }
   position: relative;
   isolation: isolate;
   background: var(--home-bg);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .glow {

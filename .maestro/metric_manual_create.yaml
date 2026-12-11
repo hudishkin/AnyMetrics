@@ -26,16 +26,6 @@ tags:
 - tapOn: "Parse JSON"
 - tapOn: "Check HTTP Status (20x is success)"
 - pressKey: Enter
-- scrollUntilVisible:
-    element:
-      id: "metric.form.makeRequest"
-    direction: DOWN
-    timeout: 10000
-- tapOn:
-    id: "metric.form.makeRequest"
-- extendedWaitUntil:
-    visible: "OK"
-    timeout: 30000
 - extendedWaitUntil:
     visible:
       id: "metric.form.next"
@@ -46,7 +36,7 @@ tags:
 - extendedWaitUntil:
     visible:
       id: "metric.form.display"
-    timeout: 15000
+    timeout: 30000
 - tapOn:
     id: "metric.form.add"
 - extendedWaitUntil:

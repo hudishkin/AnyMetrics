@@ -7,18 +7,15 @@ extension GalleryView {
         @Binding var showGenerate: Bool
         @Binding var showAddMenu: Bool
         @Binding var showImportMenu: Bool
-        @Binding var allowDismissed: Bool
 
         var generateJobID: UUID?
         var generateRoute: String
         var generateReopen: GenerateReopen
         var freeAttempts: String?
-        var formSession: MetricFormSession
 
         var onGenerate: () -> Void
         var onDismissResult: () -> Void
         var onRememberJob: (UUID) -> Void
-        var onAddCustom: (Metric) -> Void
         var onImported: (Metric) -> Void
 
         var body: some View {
@@ -78,14 +75,8 @@ extension GalleryView {
         }
 
         private var manualRow: some View {
-            NavigationLink(isActive: $showAddMenu) {
-                MetricFormView(
-                    allowDismissed: $allowDismissed,
-                    formSession: formSession,
-                    action: onAddCustom
-                )
-                .navigationTitle(AnyMetricsStrings.Addmetric.titleNew)
-                .navigationBarTitleDisplayMode(.inline)
+            Button {
+                showAddMenu = true
             } label: {
                 actionLabel(
                     icon: Image(systemName: "plus"),

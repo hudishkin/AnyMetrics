@@ -109,6 +109,25 @@ struct GalleryView: View {
                     onClose: { viewState.trigger(.closeTopUp) }
                 )
             }
+            .sheet(isPresented: addMenuBinding) {
+                NewMetricView(
+                    allowDismissed: $allowDismissed,
+                    formSession: formSession,
+                    callback: { metric in
+                        formSession.markSaved()
+                        viewState.trigger(
+                            .addMetric(
+                                metric,
+                                source: AnalyticsEvents.Source.custom,
+                                galleryGroup: nil,
+                                storeInPersonal: true,
+                                dismissGallery: true,
+                                isPicker: isPicker
+                            )
+                        )
+                    }
+                )
+            }
         }
         .listStyle(PlainListStyle())
         .searchable(
@@ -140,28 +159,13 @@ struct GalleryView: View {
                     showGenerate: generateOpenBinding,
                     showAddMenu: addMenuBinding,
                     showImportMenu: importMenuBinding,
-                    allowDismissed: $allowDismissed,
                     generateJobID: generateCoordinator.jobID,
                     generateRoute: generateCoordinator.routeToken,
                     generateReopen: generateCoordinator.reopen,
                     freeAttempts: freeAttempts,
-                    formSession: formSession,
                     onGenerate: { viewState.trigger(.tapGenerate) },
                     onDismissResult: { generateCoordinator.dismissResult() },
                     onRememberJob: { generateCoordinator.rememberJob($0) },
-                    onAddCustom: { metric in
-                        formSession.markSaved()
-                        viewState.trigger(
-                            .addMetric(
-                                metric,
-                                source: AnalyticsEvents.Source.custom,
-                                galleryGroup: nil,
-                                storeInPersonal: true,
-                                dismissGallery: true,
-                                isPicker: isPicker
-                            )
-                        )
-                    },
                     onImported: { metric in
                         viewState.trigger(.setImportMenuOpen(false))
                         viewState.trigger(
@@ -261,7 +265,7 @@ struct GalleryView: View {
     private var isSearching: Bool { !trimmedSearch.isEmpty }
 
     private var catalogDetailIsOpen: Bool {
-        viewState.state.showGenerate || viewState.state.showAddMenu || viewState.state.showImportMenu
+        viewState.state.showGenerate || viewState.state.showImportMenu
     }
 
     private var showsNoResults: Bool {
@@ -352,7 +356,7 @@ struct GalleryView: View {
         let signedIn = session.hasSession
         let isPro = session.account?.subscription.pro == true
         viewState.trigger(.signInDismissed(isSignedIn: signedIn, isPro: isPro))
-        if !signedIn, !catalogDetailIsOpen {
+        if !signedIn, !catalogDetailIsOpen, !viewState.state.showAddMenu {
             allowDismissed = true
         }
     }
@@ -378,9 +382,13 @@ struct GalleryView: View {
 
     private func handleAddMenuChange(_ shown: Bool) {
         if shown {
+            allowDismissed = false
             formSession.begin()
         } else {
             formSession.abandonIfNeeded()
+            if !viewState.state.showGenerate && !viewState.state.showSignIn {
+                allowDismissed = true
+            }
         }
     }
 

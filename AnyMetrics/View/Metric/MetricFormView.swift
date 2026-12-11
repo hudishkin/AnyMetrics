@@ -18,6 +18,8 @@ struct MetricFormView: View {
     private var requestViewState: ViewState<RequestFormView.Interactor>
     @State
     var showNext: Bool = false
+    @State
+    private var showRequestErrorAlert = false
     var formSession: MetricFormSession
     var entry: MetricFormEntry
     var action: (Metric) -> Void
@@ -99,25 +101,50 @@ struct MetricFormView: View {
                     PrimaryActionButton(
                         title: AnyMetricsStrings.Addmetric.Button.next,
                         isEnabled: enableNextButton(),
+                        isLoading: requestViewState.state.requestStatus == .loading,
                         accessibilityIdentifier: "metric.form.next"
                     ) {
-                        showNext = true
-                        let step = goesToDisplay ? AnalyticsEvents.FormStep.display : AnalyticsEvents.FormStep.value
-                        formSession.advance(to: step)
+                        requestViewState.trigger(.makeRequest)
                     }
                 }
             })
             .padding()
         }
+        .onReceive(requestViewState.notifications) { notification in
+            switch notification {
+            case .requestCompleted:
+                proceedToNextStep()
+            case .error:
+                showRequestErrorAlert = true
+            }
+        }
+        .alert(AnyMetricsStrings.Common.error, isPresented: $showRequestErrorAlert) {
+            Button(AnyMetricsStrings.Addmetric.Button.continueWithError, role: .destructive) {
+                proceedToNextStep()
+            }
+            Button(AnyMetricsStrings.Common.cancel, role: .cancel) {}
+        } message: {
+            Text(
+                requestViewState.state.errorMessage.isEmpty
+                    ? AnyMetricsStrings.Common.error
+                    : requestViewState.state.errorMessage
+            )
+        }
     }
 
     func enableNextButton() -> Bool {
-        requestViewState.state.canSetupResponse
+        requestViewState.state.canMakeRequest
     }
 
     private var goesToDisplay: Bool {
         if requestViewState.state.resultKind == .image { return true }
         return requestViewState.state.typeMetric == .checkStatus
+    }
+
+    private func proceedToNextStep() {
+        showNext = true
+        let step = goesToDisplay ? AnalyticsEvents.FormStep.display : AnalyticsEvents.FormStep.value
+        formSession.advance(to: step)
     }
 }
 
