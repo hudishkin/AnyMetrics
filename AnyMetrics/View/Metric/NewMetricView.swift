@@ -6,34 +6,43 @@ struct NewMetricView: View {
 
     @Binding
     var allowDismissed: Bool
+    var formSession: MetricFormSession = .inactive
     var callback: (Metric) -> Void
 
-    var body: some View {
-        MetricFormView(
-            allowDismissed: $allowDismissed,
-            action: { metric in
-                callback(metric)
-            })
-        .navigationTitle(AnyMetricsStrings.Addmetric.titleNew)
-        .navigationBarTitleDisplayMode(.inline)
-    }
+    @Environment(\.presentationMode)
+    var presentationMode: Binding<PresentationMode>
 
+    var body: some View {
+        NavigationView {
+            MetricFormView(
+                allowDismissed: $allowDismissed,
+                formSession: formSession,
+                action: { metric in
+                    callback(metric)
+                }
+            )
+            .navigationTitle(AnyMetricsStrings.Addmetric.titleNew)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                Button(AnyMetricsStrings.Common.close) {
+                    presentationMode.wrappedValue.dismiss()
+                }
+            }
+        }
+        .interactiveDismissDisabled(true)
+    }
 }
 
 #if DEBUG
 
 struct NewMetricView_Previews: PreviewProvider {
     static var previews: some View {
-        NavigationView {
-            NewMetricView(
-                allowDismissed: .constant(true),
-                callback: { _ in
-
-                }
-            )
-            .environmentObject(ViewState(MainView.Interactor()))
-            .preferredColorScheme(.dark)
-        }
+        NewMetricView(
+            allowDismissed: .constant(true),
+            callback: { _ in }
+        )
+        .environmentObject(ViewState(MainView.Interactor()))
+        .preferredColorScheme(.dark)
     }
 }
 #endif

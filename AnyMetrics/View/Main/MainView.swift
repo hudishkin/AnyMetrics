@@ -57,6 +57,8 @@ struct MainView: View {
     var reviewPromptScheduled = false
     @State
     private var startupMetricIDs: Set<UUID>?
+    @State
+    private var hasWidget: Bool?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -119,6 +121,7 @@ struct MainView: View {
         .sheet(item: $widgetInstructionsMetric, onDismiss: {
             AnalyticsEvents.widgetGuideDismissed(dontShowAgain: widgetGuideDontShowAgain)
             widgetGuideDontShowAgain = false
+            refreshWidgetPresence()
             let offerGallery = offerSecondMetric
             offerSecondMetric = false
             if offerGallery {
@@ -215,6 +218,10 @@ struct MainView: View {
             captureStartupMetricsIfNeeded()
             viewState.trigger(.onAppear)
             scheduleReviewPromptIfNeeded()
+            refreshWidgetPresence()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            refreshWidgetPresence()
         }
 
     }
@@ -224,6 +231,14 @@ struct MainView: View {
         let cardSide = Constants.cardSide(for: containerSize.width, columns: columnCount)
 
         return ScrollView {
+            if hasWidget == false, let newest = newestMetric {
+                AddWidgetBanner {
+                    presentWidgetInstructions(newest)
+                }
+                .padding(.horizontal, Constants.gridHorizontalPadding)
+                .padding(.bottom, Constants.spacing)
+            }
+
             LazyVGrid(columns: Constants.gridItems(count: columnCount), spacing: Constants.spacing) {
                 ForEach(viewState.state.metrics.values.sorted(by: { $0.created > $1.created })) { metric in
                     MetricView(
@@ -383,6 +398,16 @@ struct MainView: View {
             && !showOnboarding
             && !showReviewPrompt
             && errorMessage == nil
+    }
+
+    private var newestMetric: Metric? {
+        viewState.state.metrics.values.max(by: { $0.created < $1.created })
+    }
+
+    private func refreshWidgetPresence() {
+        WidgetPresence.hasAny { hasAny in
+            hasWidget = hasAny
+        }
     }
 
     private func appearsImmediately(_ id: UUID) -> Bool {

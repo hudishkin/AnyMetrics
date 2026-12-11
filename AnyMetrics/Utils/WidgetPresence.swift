@@ -16,4 +16,17 @@ enum WidgetPresence {
             DispatchQueue.main.async { completion(enabled) }
         }
     }
+
+    /// Nil when WidgetKit can't report configurations.
+    static func hasAny(completion: @escaping (Bool?) -> Void) {
+        WidgetCenter.shared.getCurrentConfigurations { result in
+            let hasAny: Bool?
+            if case .success(let widgets) = result {
+                hasAny = !widgets.isEmpty
+            } else {
+                hasAny = nil
+            }
+            DispatchQueue.main.async { completion(hasAny) }
+        }
+    }
 }

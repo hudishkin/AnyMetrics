@@ -10,6 +10,7 @@
 "dashboard" = "Any Metrics";
 "common.optional" = "Optional";
 "common.close" = "Close";
+"common.cancel" = "Cancel";
 "common.save" = "Save";
 "common.faq" = "FAQ";
 "common.error" = "Error";
@@ -228,6 +229,7 @@
 "addmetric.button.add" = "Add metric";
 "addmetric.button.add-http-header" = "Add Header";
 "addmetric.button.make-request" = "Make request";
+"addmetric.button.continue-with-error" = "Continue with error";
 "addmetric.button.next" = "Next";
 "addmetric.button.save" = "Save";
 
@@ -246,7 +248,7 @@
 "addmetric.design.redo" = "Redo";
 "addmetric.design.plain" = "Plain";
 "addmetric.design.custom" = "Custom";
-"addmetric.design.edit-selected" = "Edit";
+"addmetric.design.edit-selected" = "Change style";
 "addmetric.design.edit-design" = "Edit design";
 "addmetric.design.open-editor" = "Open editor";
 "addmetric.design.preview" = "Preview";
@@ -505,6 +507,8 @@
 "widget-guide.back" = "Back";
 "widget-guide.done" = "Got it";
 "widget-guide.dont-show-again" = "Don't show again";
+"widget-guide.banner-title" = "Add a widget to your Home Screen";
+"widget-guide.banner-subtitle" = "See metrics without opening the app. It also keeps history updating.";
 "widget-guide.demo.edit" = "Edit";
 "widget-guide.demo.add-widget" = "Add Widget";
 "widget-guide.demo.edit-widget" = "Edit Widget";
