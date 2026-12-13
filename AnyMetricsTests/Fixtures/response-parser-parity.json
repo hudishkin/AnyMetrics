@@ -1,0 +1,1674 @@
+[
+ {
+  "name": "web simple class",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div class=\"p\">42</div></body></html>",
+  "parseRules": "div.p",
+  "expected": "V:42"
+ },
+ {
+  "name": "web last of many",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><span class=\"p\">1</span><span class=\"p\">2</span></body></html>",
+  "parseRules": ".p",
+  "expected": "V:2"
+ },
+ {
+  "name": "web nested blocks",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\"><p>a</p><p>b</p></div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a b"
+ },
+ {
+  "name": "web block then text",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\"><p>1</p>2</div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:12"
+ },
+ {
+  "name": "web list items",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><ul id=\"x\"><li>a</li><li>b</li></ul></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a b"
+ },
+ {
+  "name": "web table cells",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><table id=\"x\"><tr><td>a</td><td>b</td></tr></table></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a b"
+ },
+ {
+  "name": "web inline mix",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><span id=\"x\">a<b>b</b>c</span></body></html>",
+  "parseRules": "#x",
+  "expected": "V:abc"
+ },
+ {
+  "name": "web br",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">a<br>b</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a b"
+ },
+ {
+  "name": "web br double",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">a<br><br>b</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a b"
+ },
+ {
+  "name": "web nbsp",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">1&nbsp;000</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:1 000"
+ },
+ {
+  "name": "web nbsp trim",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">&#160;5&#160;</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V: 5 "
+ },
+ {
+  "name": "web entities",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">AT&amp;T &lt;b&gt; &#8381; &euro; &quot;q&quot;</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:AT&T <b> ₽ € \"q\""
+ },
+ {
+  "name": "web script inside",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\">a<script>var b = 1</script>c</div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a c"
+ },
+ {
+  "name": "web style inside",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\">a<style>.c{}</style>c</div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a c"
+ },
+ {
+  "name": "web noscript inside",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\">a<noscript>b</noscript>c</div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a bc"
+ },
+ {
+  "name": "web select noscript",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><noscript><span class=\"v\">7</span></noscript></body></html>",
+  "parseRules": "span.v",
+  "expected": "V:7"
+ },
+ {
+  "name": "web template",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><template><span class=\"v\">5</span></template><span class=\"v\">3</span></body></html>",
+  "parseRules": "span.v",
+  "expected": "V:3"
+ },
+ {
+  "name": "web template only",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><template><span class=\"v\">5</span></template></body></html>",
+  "parseRules": "span.v",
+  "expected": "V:5"
+ },
+ {
+  "name": "web whitespace collapse",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">  a \n\t  b  </p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a b"
+ },
+ {
+  "name": "web pre",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><pre id=\"x\">a\n   b</pre></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a\n   b"
+ },
+ {
+  "name": "web textarea",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><textarea id=\"x\">a\n  b</textarea></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a\n  b"
+ },
+ {
+  "name": "web comment inside",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">a<!-- c -->b</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:ab"
+ },
+ {
+  "name": "web zero width",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">​5​</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:​5​"
+ },
+ {
+  "name": "web emoji",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">🔥 99</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:🔥 99"
+ },
+ {
+  "name": "web cyrillic",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">Курс: 92,5 ₽</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:Курс: 92,5 ₽"
+ },
+ {
+  "name": "web unclosed p",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">a<p>b</body></html>",
+  "parseRules": "#x",
+  "expected": "V:a"
+ },
+ {
+  "name": "web duplicate ids",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><span id=\"x\">a</span><span id=\"x\">b</span></body></html>",
+  "parseRules": "#x",
+  "expected": "V:b"
+ },
+ {
+  "name": "web headings",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><h1>A</h1><h1>B</h1></body></html>",
+  "parseRules": "h1",
+  "expected": "V:B"
+ },
+ {
+  "name": "web child combinator",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div class=\"a\"><p>1</p></div><p>2</p></body></html>",
+  "parseRules": "div.a > p",
+  "expected": "V:1"
+ },
+ {
+  "name": "web descendant",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div class=\"a\"><span><p>1</p></span></div><p>2</p></body></html>",
+  "parseRules": "div.a p",
+  "expected": "V:1"
+ },
+ {
+  "name": "web adjacent",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div class=\"a\"></div><p>1</p><p>2</p></body></html>",
+  "parseRules": "div.a + p",
+  "expected": "V:1"
+ },
+ {
+  "name": "web sibling",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div class=\"a\"></div><p>1</p><p>2</p></body></html>",
+  "parseRules": "div.a ~ p",
+  "expected": "V:2"
+ },
+ {
+  "name": "web nth-child",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><ul><li>a</li><li>b</li><li>c</li></ul></body></html>",
+  "parseRules": "li:nth-child(2)",
+  "expected": "V:b"
+ },
+ {
+  "name": "web nth-child odd",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><ul><li>a</li><li>b</li><li>c</li></ul></body></html>",
+  "parseRules": "li:nth-child(odd)",
+  "expected": "V:c"
+ },
+ {
+  "name": "web first-child",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><ul><li>a</li><li>b</li></ul></body></html>",
+  "parseRules": "li:first-child",
+  "expected": "V:a"
+ },
+ {
+  "name": "web last-child",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><ul><li>a</li><li>b</li></ul></body></html>",
+  "parseRules": "li:last-child",
+  "expected": "V:b"
+ },
+ {
+  "name": "web nth-of-type",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div><span>a</span><p>x</p><span>b</span></div></body></html>",
+  "parseRules": "span:nth-of-type(2)",
+  "expected": "V:b"
+ },
+ {
+  "name": "web first-of-type",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div><p>x</p><span>a</span><span>b</span></div></body></html>",
+  "parseRules": "span:first-of-type",
+  "expected": "V:a"
+ },
+ {
+  "name": "web attr equals",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><span data-k=\"1\">a</span><span data-k=\"2\">b</span></body></html>",
+  "parseRules": "[data-k=\"1\"]",
+  "expected": "V:a"
+ },
+ {
+  "name": "web attr unquoted",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><span data-k=\"1\">a</span><span data-k=\"2\">b</span></body></html>",
+  "parseRules": "[data-k=2]",
+  "expected": "V:b"
+ },
+ {
+  "name": "web attr prefix",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><a href=\"https://x/a\">1</a><a href=\"/b\">2</a></body></html>",
+  "parseRules": "a[href^=\"https\"]",
+  "expected": "V:1"
+ },
+ {
+  "name": "web attr suffix",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><a href=\"/a.pdf\">1</a><a href=\"/b\">2</a></body></html>",
+  "parseRules": "a[href$=\".pdf\"]",
+  "expected": "V:1"
+ },
+ {
+  "name": "web attr contains",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><a href=\"/foo/bar\">1</a><a href=\"/b\">2</a></body></html>",
+  "parseRules": "a[href*=foo]",
+  "expected": "V:1"
+ },
+ {
+  "name": "web attr exists",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><span title>1</span><span>2</span></body></html>",
+  "parseRules": "span[title]",
+  "expected": "V:1"
+ },
+ {
+  "name": "web not",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><span class=\"a\">1</span><span class=\"b\">2</span></body></html>",
+  "parseRules": "span:not(.b)",
+  "expected": "V:1"
+ },
+ {
+  "name": "web has",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div><span>1</span></div><div><b>2</b></div></body></html>",
+  "parseRules": "div:has(span)",
+  "expected": "V:1"
+ },
+ {
+  "name": "web root",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p>a</p></body></html>",
+  "parseRules": ":root",
+  "expected": "V:T a"
+ },
+ {
+  "name": "web uppercase tag",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div class=\"p\">42</div></body></html>",
+  "parseRules": "DIV.p",
+  "expected": "V:42"
+ },
+ {
+  "name": "web group selector",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><h2>b</h2><h1>a</h1></body></html>",
+  "parseRules": "h1, h2",
+  "expected": "V:a"
+ },
+ {
+  "name": "web group selector order",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><h1>a</h1><h2>b</h2></body></html>",
+  "parseRules": "h2, h1",
+  "expected": "V:b"
+ },
+ {
+  "name": "web star",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p>a</p></body></html>",
+  "parseRules": "*",
+  "expected": "V:a"
+ },
+ {
+  "name": "web body",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p>a</p><p>b</p></body></html>",
+  "parseRules": "body",
+  "expected": "V:a b"
+ },
+ {
+  "name": "web select option",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><select><option>a</option><option selected>b</option></select></body></html>",
+  "parseRules": "option[selected]",
+  "expected": "V:b"
+ },
+ {
+  "name": "web svg text",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><svg><text class=\"t\">7</text></svg></body></html>",
+  "parseRules": "text.t",
+  "expected": "V:7"
+ },
+ {
+  "name": "web hidden span",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><span class=\"v\" style=\"display:none\">9</span></body></html>",
+  "parseRules": "span.v",
+  "expected": "V:9"
+ },
+ {
+  "name": "web nested same class",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div class=\"v\">a<div class=\"v\">b</div></div></body></html>",
+  "parseRules": ".v",
+  "expected": "V:b"
+ },
+ {
+  "name": "web tbody implied",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><table><tr><td class=\"v\">1</td></tr></table></body></html>",
+  "parseRules": "table > tbody > tr > td",
+  "expected": "V:1"
+ },
+ {
+  "name": "web long text",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word </p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+ },
+ {
+  "name": "web formatter length",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">abcdef</p></body></html>",
+  "parseRules": "#x",
+  "format": "none",
+  "length": 3,
+  "expected": "V:abc"
+ },
+ {
+  "name": "web equal rule",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">Online</p></body></html>",
+  "parseRules": "#x",
+  "ruleType": "equal",
+  "ruleValue": "online",
+  "expected": "S:true"
+ },
+ {
+  "name": "web contains rule",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">All Systems Operational</p></body></html>",
+  "parseRules": "#x",
+  "ruleType": "contains",
+  "ruleValue": "operational",
+  "expected": "S:true"
+ },
+ {
+  "name": "web equal case sensitive",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">Online</p></body></html>",
+  "parseRules": "#x",
+  "ruleType": "equal",
+  "ruleValue": "online",
+  "caseSensitive": true,
+  "expected": "S:false"
+ },
+ {
+  "name": "web fragment",
+  "type": "web",
+  "body": "<span class=\"v\">5</span>",
+  "parseRules": "span.v",
+  "expected": "V:5"
+ },
+ {
+  "name": "web xhtml",
+  "type": "web",
+  "body": "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p id=\"x\">5</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:5"
+ },
+ {
+  "name": "rss basic title",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A</title><link>https://x/a</link></item><item><title>B</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "rss count",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A</title></item><item><title>B</title></item></channel></rss>",
+  "parseRules": "items.*count",
+  "expected": "V:2"
+ },
+ {
+  "name": "rss last",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A</title></item><item><title>B</title></item></channel></rss>",
+  "parseRules": "items.*last.title",
+  "expected": "V:B"
+ },
+ {
+  "name": "rss single item",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "rss entity",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>AT&amp;T &lt;3 &#39;q&#39; &#x20AC;</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:AT&T <3 'q' €"
+ },
+ {
+  "name": "rss cdata title",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title><![CDATA[Hello <b>World</b>]]></title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:Hello <b>World</b>"
+ },
+ {
+  "name": "rss cdata description",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A</title><description><![CDATA[<p>Body</p>]]></description></item></channel></rss>",
+  "parseRules": "items.0.summary",
+  "expected": "V:<p>Body</p>"
+ },
+ {
+  "name": "rss mixed cdata text",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>a <![CDATA[b]]> c</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:a b c"
+ },
+ {
+  "name": "rss escaped html description",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><description>&lt;p&gt;Hi&lt;/p&gt;</description></item></channel></rss>",
+  "parseRules": "items.0.summary",
+  "expected": "V:<p>Hi</p>"
+ },
+ {
+  "name": "rss bare ampersand",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A & B</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A & B"
+ },
+ {
+  "name": "rss html entity nbsp",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A&nbsp;B</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A&nbsp;B"
+ },
+ {
+  "name": "rss guid attrs",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><guid isPermaLink=\"false\">g1</guid></item></channel></rss>",
+  "parseRules": "items.0.id",
+  "expected": "V:g1"
+ },
+ {
+  "name": "rss pubDate",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><pubDate>Mon, 01 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>",
+  "parseRules": "items.0.publishedAt",
+  "expected": "V:Mon, 01 Dec 2026 10:00:00 GMT"
+ },
+ {
+  "name": "rss dc creator",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A</title><dc:creator>Bob</dc:creator></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "rss whitespace title",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>\n   A   \n</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "rss comment",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><!-- c --><title>A</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "rss bom",
+  "type": "rss",
+  "body": "﻿<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "rss image enclosure",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A</title><enclosure url=\"https://x/a.jpg\" type=\"image/jpeg\"/></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "rss nested item in channel image",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><image><title>Logo</title></image><item><title>A</title></item></channel></rss>",
+  "parseRules": "items.*count",
+  "expected": "V:1"
+ },
+ {
+  "name": "rss doctype",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\"?><!DOCTYPE rss><rss><channel><item><title>A</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "rss numeric title",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>42</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:42"
+ },
+ {
+  "name": "atom title",
+  "type": "atom",
+  "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><title>F</title><entry><title>A</title><link href=\"https://x/a\"/><id>urn:1</id><updated>2026-12-01T00:00:00Z</updated></entry></feed>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "atom link href",
+  "type": "atom",
+  "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><title>F</title><entry><title>A</title><link href=\"https://x/a\"/></entry></feed>",
+  "parseRules": "items.0.link",
+  "expected": "V:https://x/a"
+ },
+ {
+  "name": "atom updated",
+  "type": "atom",
+  "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><title>F</title><entry><updated>2026-12-01T00:00:00Z</updated></entry></feed>",
+  "parseRules": "items.0.publishedAt",
+  "expected": "V:2026-12-01T00:00:00Z"
+ },
+ {
+  "name": "atom title type html",
+  "type": "atom",
+  "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><title>F</title><entry><title type=\"html\">A &amp;amp; B</title></entry></feed>",
+  "parseRules": "items.0.title",
+  "expected": "V:A &amp; B"
+ },
+ {
+  "name": "atom summary",
+  "type": "atom",
+  "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><title>F</title><entry><summary>S</summary></entry></feed>",
+  "parseRules": "items.0.summary",
+  "expected": "V:S"
+ },
+ {
+  "name": "atom count",
+  "type": "atom",
+  "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><title>F</title><entry><title>A</title></entry><entry><title>B</title></entry></feed>",
+  "parseRules": "items.*count",
+  "expected": "V:2"
+ },
+ {
+  "name": "xml path",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b>1</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:1"
+ },
+ {
+  "name": "xml attribute",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b x=\"7\">1</b></a>",
+  "parseRules": "root.a.b.@attributes.x",
+  "expected": "V:7"
+ },
+ {
+  "name": "xml text with attribute",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b x=\"7\">1</b></a>",
+  "parseRules": "root.a.b.#text",
+  "expected": "V:1"
+ },
+ {
+  "name": "xml repeated",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><i>1</i><i>2</i></a>",
+  "parseRules": "root.a.i.1",
+  "expected": "V:2"
+ },
+ {
+  "name": "xml repeated count",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><i>1</i><i>2</i><i>3</i></a>",
+  "parseRules": "root.a.i.*count",
+  "expected": "V:3"
+ },
+ {
+  "name": "xml self closing attrs",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b v=\"3\"/></a>",
+  "parseRules": "root.a.b.@attributes.v",
+  "expected": "V:3"
+ },
+ {
+  "name": "xml namespace prefix",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a xmlns:g=\"urn:g\"><g:pos>1 2</g:pos></a>",
+  "parseRules": "root.a.pos",
+  "expected": "V:1 2"
+ },
+ {
+  "name": "xml default namespace",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a xmlns=\"urn:x\"><b>1</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:1"
+ },
+ {
+  "name": "xml entity",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b>1 &lt; 2 &amp; 3</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:1 < 2 & 3"
+ },
+ {
+  "name": "xml char ref",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b>&#8364;&#x20BD;</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:€₽"
+ },
+ {
+  "name": "xml cdata",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b><![CDATA[x < y]]></b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:x < y"
+ },
+ {
+  "name": "xml mixed content",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a>t<b>1</b></a>",
+  "parseRules": "root.a.#text",
+  "expected": "V:t"
+ },
+ {
+  "name": "xml mixed content child",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a>t<b>1</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:1"
+ },
+ {
+  "name": "xml attr single quotes",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b v='4'>1</b></a>",
+  "parseRules": "root.a.b.@attributes.v",
+  "expected": "V:4"
+ },
+ {
+  "name": "xml attr entity",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b v=\"a&amp;b\">1</b></a>",
+  "parseRules": "root.a.b.@attributes.v",
+  "expected": "V:a&b"
+ },
+ {
+  "name": "xml bare ampersand",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b>1 & 2</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:1 & 2"
+ },
+ {
+  "name": "xml whitespace text",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b>\n  1  \n</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:1"
+ },
+ {
+  "name": "xml numeric text",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><b>3.14</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:3.14"
+ },
+ {
+  "name": "xml ecb rate attr",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><gesmes:Envelope xmlns:gesmes=\"urn:g\" xmlns=\"urn:e\"><Cube><Cube time=\"2026-12-12\"><Cube currency=\"USD\" rate=\"1.08\"/><Cube currency=\"RUB\" rate=\"99.1\"/></Cube></Cube></gesmes:Envelope>",
+  "parseRules": "root.Envelope.Cube.Cube.Cube.1.@attributes.rate",
+  "expected": "V:99.1"
+ },
+ {
+  "name": "xml cbr",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\" encoding=\"windows-1251\"?><ValCurs Date=\"12.12.2026\"><Valute ID=\"R01235\"><CharCode>USD</CharCode><Value>92,50</Value></Valute></ValCurs>",
+  "parseRules": "root.ValCurs.Valute.Value",
+  "expected": "V:92,50"
+ },
+ {
+  "name": "xml root key",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a>1</a>",
+  "parseRules": "root.a",
+  "expected": "V:1"
+ },
+ {
+  "name": "xml comment",
+  "type": "xml",
+  "body": "<?xml version=\"1.0\"?><a><!-- x --><b>1</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:1"
+ },
+ {
+  "name": "xml no prolog",
+  "type": "xml",
+  "body": "<a><b>1</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:1"
+ },
+ {
+  "name": "csv basic",
+  "type": "csv",
+  "body": "date,value\n2026-12-01,5\n2026-12-02,6",
+  "parseRules": "rows.*last.value",
+  "expected": "V:6"
+ },
+ {
+  "name": "csv first",
+  "type": "csv",
+  "body": "date,value\n2026-12-01,5\n2026-12-02,6",
+  "parseRules": "rows.0.value",
+  "expected": "V:5"
+ },
+ {
+  "name": "csv count",
+  "type": "csv",
+  "body": "date,value\n2026-12-01,5\n2026-12-02,6\n",
+  "parseRules": "rows.*count",
+  "expected": "V:2"
+ },
+ {
+  "name": "csv crlf",
+  "type": "csv",
+  "body": "date,value\r\n2026-12-01,5\r\n2026-12-02,6\r\n",
+  "parseRules": "rows.*last.value",
+  "expected": "V:6"
+ },
+ {
+  "name": "csv lone cr",
+  "type": "csv",
+  "body": "date,value\r2026-12-01,5\r2026-12-02,6",
+  "parseRules": "rows.*last.value",
+  "expected": "V:6"
+ },
+ {
+  "name": "csv bom header",
+  "type": "csv",
+  "body": "﻿date,value\n2026-12-01,5",
+  "parseRules": "rows.0.date",
+  "expected": "V:2026-12-01"
+ },
+ {
+  "name": "csv quoted comma",
+  "type": "csv",
+  "body": "name,value\n\"a, b\",5",
+  "parseRules": "rows.0.name",
+  "expected": "V:a, b"
+ },
+ {
+  "name": "csv escaped quote",
+  "type": "csv",
+  "body": "name,value\n\"say \"\"hi\"\"\",5",
+  "parseRules": "rows.0.name",
+  "expected": "V:say \"hi\""
+ },
+ {
+  "name": "csv quoted header",
+  "type": "csv",
+  "body": "\"Price (USD)\",x\n12.5,1",
+  "parseRules": "rows.0.\"Price (USD)\"",
+  "expected": "V:12.5"
+ },
+ {
+  "name": "csv dup headers",
+  "type": "csv",
+  "body": "a,a,a\n1,2,3",
+  "parseRules": "rows.0.a_3",
+  "expected": "V:3"
+ },
+ {
+  "name": "csv empty header",
+  "type": "csv",
+  "body": "a,,c\n1,2,3",
+  "parseRules": "rows.0.column1",
+  "expected": "V:2"
+ },
+ {
+  "name": "csv header whitespace",
+  "type": "csv",
+  "body": " a , b \n1,2",
+  "parseRules": "rows.0.b",
+  "expected": "V:2"
+ },
+ {
+  "name": "csv cell whitespace",
+  "type": "csv",
+  "body": "a,b\n 1 , 2 ",
+  "parseRules": "rows.0.b",
+  "expected": "V: 2 "
+ },
+ {
+  "name": "csv more cells",
+  "type": "csv",
+  "body": "a\n1,2",
+  "parseRules": "rows.0.a",
+  "expected": "V:1"
+ },
+ {
+  "name": "csv blank lines",
+  "type": "csv",
+  "body": "a,b\n\n1,2\n\n3,4\n\n",
+  "parseRules": "rows.*count",
+  "expected": "V:2"
+ },
+ {
+  "name": "csv whitespace-only line",
+  "type": "csv",
+  "body": "a,b\n1,2\n   \n3,4",
+  "parseRules": "rows.*count",
+  "expected": "V:3"
+ },
+ {
+  "name": "csv semicolon",
+  "type": "csv",
+  "body": "a;b\n1;2",
+  "parseRules": "rows.0.a;b",
+  "expected": "V:1;2"
+ },
+ {
+  "name": "csv unicode",
+  "type": "csv",
+  "body": "город,t\nМосква,−5",
+  "parseRules": "rows.0.t",
+  "expected": "V:−5"
+ },
+ {
+  "name": "csv sum",
+  "type": "csv",
+  "body": "a,v\nx,1\ny,2.5",
+  "parseRules": "rows.*+.v",
+  "expected": "V:3.5"
+ },
+ {
+  "name": "csv filter",
+  "type": "csv",
+  "body": "a,v\nx,1\ny,2.5",
+  "parseRules": "rows.*[a=y].*first.v",
+  "expected": "V:2.5"
+ },
+ {
+  "name": "csv unicode line sep",
+  "type": "csv",
+  "body": "a,b 1,2",
+  "parseRules": "rows.*count",
+  "expected": "V:1"
+ },
+ {
+  "name": "csv tab not comma",
+  "type": "csv",
+  "body": "a\tb\n1\t2",
+  "parseRules": "rows.0.a\tb",
+  "expected": "V:1\t2"
+ },
+ {
+  "name": "json autodetect csv",
+  "type": "json",
+  "body": "a,b\n1,2",
+  "parseRules": "rows.0.b",
+  "expected": "V:2"
+ },
+ {
+  "name": "json autodetect rss",
+  "type": "json",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title>A</title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "json autodetect xml",
+  "type": "json",
+  "body": "<?xml version=\"1.0\"?><a><b>1</b></a>",
+  "parseRules": "root.a.b",
+  "expected": "V:1"
+ },
+ {
+  "name": "json autodetect html",
+  "type": "json",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p>1</p></body></html>",
+  "parseRules": "root",
+  "expected": "V:<!doctype html><html><head><title>T</title></head><body><p>1</p></body></html>"
+ },
+ {
+  "name": "json autodetect plain",
+  "type": "json",
+  "body": "hello world",
+  "parseRules": "a",
+  "expected": "V:hello world"
+ },
+ {
+  "name": "json bom",
+  "type": "json",
+  "body": "﻿{\"a\":5}",
+  "parseRules": "a",
+  "expected": "V:5"
+ },
+ {
+  "name": "json cyrillic csv long header",
+  "type": "json",
+  "body": "дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_дата_измерения_,значение\nx,5",
+  "parseRules": "rows.0.значение",
+  "expected": "V:5"
+ },
+ {
+  "name": "fmt length ascii",
+  "type": "json",
+  "body": "{\"v\":\"abcdef\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 3,
+  "expected": "V:abc"
+ },
+ {
+  "name": "fmt length emoji family",
+  "type": "json",
+  "body": "{\"v\":\"👨‍👩‍👧 abc\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 1,
+  "expected": "V:👨‍👩‍👧"
+ },
+ {
+  "name": "fmt length flags",
+  "type": "json",
+  "body": "{\"v\":\"🇷🇺🇺🇸\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 1,
+  "expected": "V:🇷🇺"
+ },
+ {
+  "name": "fmt length combining",
+  "type": "json",
+  "body": "{\"v\":\"éx\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 1,
+  "expected": "V:é"
+ },
+ {
+  "name": "fmt length crlf",
+  "type": "json",
+  "body": "{\"v\":\"a\\r\\nb\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 2,
+  "expected": "V:a\r\n"
+ },
+ {
+  "name": "fmt length zero",
+  "type": "json",
+  "body": "{\"v\":\"abc\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 0,
+  "expected": "V:abc"
+ },
+ {
+  "name": "fmt length bigger",
+  "type": "json",
+  "body": "{\"v\":\"abc\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 10,
+  "expected": "V:abc"
+ },
+ {
+  "name": "fmt length number",
+  "type": "json",
+  "body": "{\"v\":12345.678}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 4,
+  "expected": "V:1234"
+ },
+ {
+  "name": "rule equal ci",
+  "type": "json",
+  "body": "{\"v\":\"ABC\"}",
+  "parseRules": "v",
+  "ruleType": "equal",
+  "ruleValue": "abc",
+  "expected": "S:true"
+ },
+ {
+  "name": "rule equal cs",
+  "type": "json",
+  "body": "{\"v\":\"ABC\"}",
+  "parseRules": "v",
+  "ruleType": "equal",
+  "ruleValue": "abc",
+  "caseSensitive": true,
+  "expected": "S:false"
+ },
+ {
+  "name": "rule contains",
+  "type": "json",
+  "body": "{\"v\":\"All good\"}",
+  "parseRules": "v",
+  "ruleType": "contains",
+  "ruleValue": "GOOD",
+  "expected": "S:true"
+ },
+ {
+  "name": "rule contains empty",
+  "type": "json",
+  "body": "{\"v\":\"All good\"}",
+  "parseRules": "v",
+  "ruleType": "contains",
+  "ruleValue": "",
+  "expected": "S:false"
+ },
+ {
+  "name": "rule equal turkish i",
+  "type": "json",
+  "body": "{\"v\":\"İSTANBUL\"}",
+  "parseRules": "v",
+  "ruleType": "equal",
+  "ruleValue": "i̇stanbul",
+  "expected": "S:true"
+ },
+ {
+  "name": "rule equal sharp s",
+  "type": "json",
+  "body": "{\"v\":\"STRASSE\"}",
+  "parseRules": "v",
+  "ruleType": "equal",
+  "ruleValue": "straße",
+  "expected": "S:false"
+ },
+ {
+  "name": "rule equal number",
+  "type": "json",
+  "body": "{\"v\":1.0}",
+  "parseRules": "v",
+  "ruleType": "equal",
+  "ruleValue": "1",
+  "expected": "S:true"
+ },
+ {
+  "name": "rule equal bool",
+  "type": "json",
+  "body": "{\"v\":true}",
+  "parseRules": "v",
+  "ruleType": "equal",
+  "ruleValue": "true",
+  "expected": "S:true"
+ },
+ {
+  "name": "rule equal null",
+  "type": "json",
+  "body": "{\"v\":null}",
+  "parseRules": "v",
+  "ruleType": "equal",
+  "ruleValue": "null",
+  "expected": "S:true"
+ },
+ {
+  "name": "rule equal with length",
+  "type": "json",
+  "body": "{\"v\":\"online-now\"}",
+  "parseRules": "v",
+  "ruleType": "equal",
+  "ruleValue": "online",
+  "format": "none",
+  "length": 6,
+  "expected": "S:true"
+ },
+ {
+  "name": "rule contains cyrillic ci",
+  "type": "json",
+  "body": "{\"v\":\"Работает\"}",
+  "parseRules": "v",
+  "ruleType": "contains",
+  "ruleValue": "РАБОТ",
+  "expected": "S:true"
+ },
+ {
+  "name": "fmt currency non number",
+  "type": "json",
+  "body": "{\"v\":\"abc\"}",
+  "parseRules": "v",
+  "format": "currency",
+  "fraction": 2,
+  "expected": "V:abc"
+ },
+ {
+  "name": "checkStatus",
+  "type": "checkStatus",
+  "body": "anything",
+  "parseRules": null,
+  "expected": "S:true"
+ },
+ {
+  "name": "web edge vt",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">\u000b5\u000b</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:\u000b5\u000b"
+ },
+ {
+  "name": "web edge em space",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\"> 5 </p></body></html>",
+  "parseRules": "#x",
+  "expected": "V: 5 "
+ },
+ {
+  "name": "web edge ideographic",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">　5　</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:　5　"
+ },
+ {
+  "name": "web edge nel",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">5</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:5"
+ },
+ {
+  "name": "web edge feff",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">﻿5﻿</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:﻿5﻿"
+ },
+ {
+  "name": "web edge crlf in text",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">a\r\n\r\nb</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a b"
+ },
+ {
+  "name": "web edge inline then block",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\"><span>a</span><div>b</div><span>c</span></div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a bc"
+ },
+ {
+  "name": "web edge block then inline text",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\"><div>a</div>b<span>c</span></div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:abc"
+ },
+ {
+  "name": "web edge br at start",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\"><br>a</p></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a"
+ },
+ {
+  "name": "web edge unknown tag",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\"><foo>a</foo><foo>b</foo></div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:ab"
+ },
+ {
+  "name": "web edge custom element",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\"><my-card>a</my-card><my-card>b</my-card></div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:ab"
+ },
+ {
+  "name": "web edge title preserve",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p id=\"x\">a</p></body></html>",
+  "parseRules": "title",
+  "expected": "V:T"
+ },
+ {
+  "name": "web edge pre edges",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><pre id=\"x\">\t\n a \f\r\n</pre></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a"
+ },
+ {
+  "name": "web edge pre vt",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><pre id=\"x\">\u000b a \u000b</pre></body></html>",
+  "parseRules": "#x",
+  "expected": "V:\u000b a \u000b"
+ },
+ {
+  "name": "web edge pre then text",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\"><pre>a  </pre>  b</div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a  b"
+ },
+ {
+  "name": "web edge textarea edges",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><textarea id=\"x\">\n\n a \t</textarea></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a"
+ },
+ {
+  "name": "web edge pre nested",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><pre id=\"x\"><b>a   b</b><i><u>c   d</u></i></pre></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a   bc d"
+ },
+ {
+  "name": "web edge template text",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div id=\"x\">a<template>b</template></div></body></html>",
+  "parseRules": "#x",
+  "expected": "V:a b"
+ },
+ {
+  "name": "web edge has nested",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div class=\"c\"><p><span>1</span></p></div><div class=\"c\">2</div></body></html>",
+  "parseRules": "div.c:has(span)",
+  "expected": "V:1"
+ },
+ {
+  "name": "web edge not class",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><p class=\"a\">1</p><p>2</p><p class=\"a\">3</p></body></html>",
+  "parseRules": "p:not(.a)",
+  "expected": "V:2"
+ },
+ {
+  "name": "web edge nth-last-child",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><ul><li>a</li><li>b</li><li>c</li></ul></body></html>",
+  "parseRules": "li:nth-last-child(2)",
+  "expected": "V:b"
+ },
+ {
+  "name": "web edge only-child",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><div><span>a</span></div><div><span>b</span><span>c</span></div></body></html>",
+  "parseRules": "span:only-child",
+  "expected": "V:a"
+ },
+ {
+  "name": "web edge quoted colon attr",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><a href=\"https://x\">1</a><a href=\"/y\">2</a></body></html>",
+  "parseRules": "a[href^=\"https:\"]",
+  "expected": "V:1"
+ },
+ {
+  "name": "web edge attr not equal",
+  "type": "web",
+  "body": "<!doctype html><html><head><title>T</title></head><body><span data-k=\"1\">a</span><span data-k=\"2\">b</span></body></html>",
+  "parseRules": "span[data-k!=\"2\"]",
+  "expected": "V:a"
+ },
+ {
+  "name": "edge rss atom prefix",
+  "type": "atom",
+  "body": "<?xml version=\"1.0\"?><atom:feed xmlns:atom=\"http://www.w3.org/2005/Atom\"><atom:entry><atom:title>A</atom:title></atom:entry></atom:feed>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "edge rss uppercase cdata",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><title><![cdata[X]]></title></item></channel></rss>",
+  "parseRules": "items.0.title",
+  "expected": "V:X"
+ },
+ {
+  "name": "edge rss nested order",
+  "type": "rss",
+  "body": "<rss><channel><item><title>A</title></item></channel><extra><item><title>B</title></item></extra><channel2><item><title>C</title></item></channel2></rss>",
+  "parseRules": "items.*last.title",
+  "expected": "V:C"
+ },
+ {
+  "name": "edge rss link with text and attr",
+  "type": "rss",
+  "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><channel><title>C</title><item><link href=\"h\">t</link></item></channel></rss>",
+  "parseRules": "items.0.link",
+  "expected": "V:t"
+ },
+ {
+  "name": "edge xml stray close",
+  "type": "xml",
+  "body": "<a>1</a></b>",
+  "parseRules": "root.b.a",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge xml stray close count",
+  "type": "xml",
+  "body": "<a>1</a></b><c>2</c>",
+  "parseRules": "root.b.a",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge xml unbalanced",
+  "type": "xml",
+  "body": "<a><b>1</c></a>",
+  "parseRules": "root.a.c",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge xml lone lt",
+  "type": "xml",
+  "body": "<a>1 < 2</a>",
+  "parseRules": "root.a",
+  "expected": "V:1  2"
+ },
+ {
+  "name": "edge xml surrogate ref",
+  "type": "xml",
+  "body": "<a>x&#xD800;y</a>",
+  "parseRules": "root.a",
+  "expected": "V:x&#xD800;y"
+ },
+ {
+  "name": "edge xml too big ref",
+  "type": "xml",
+  "body": "<a>x&#1114112;y</a>",
+  "parseRules": "root.a",
+  "expected": "V:x&#1114112;y"
+ },
+ {
+  "name": "edge xml max ref",
+  "type": "xml",
+  "body": "<a>&#x10FFFF;</a>",
+  "parseRules": "root.a",
+  "expected": "V:􏿿"
+ },
+ {
+  "name": "edge xml upper hex ref",
+  "type": "xml",
+  "body": "<a>&#X41;</a>",
+  "parseRules": "root.a",
+  "expected": "V:A"
+ },
+ {
+  "name": "edge xml named case",
+  "type": "xml",
+  "body": "<a>&AMP;</a>",
+  "parseRules": "root.a",
+  "expected": "V:&AMP;"
+ },
+ {
+  "name": "edge xml double escaped",
+  "type": "xml",
+  "body": "<a>&amp;lt;</a>",
+  "parseRules": "root.a",
+  "expected": "V:&lt;"
+ },
+ {
+  "name": "edge xml dup attr",
+  "type": "xml",
+  "body": "<a v=\"1\" v=\"2\">t</a>",
+  "parseRules": "root.a.@attributes.v",
+  "expected": "V:2"
+ },
+ {
+  "name": "edge xml attr spaces",
+  "type": "xml",
+  "body": "<a v = \"1\">t</a>",
+  "parseRules": "root.a.@attributes.v",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge xml attr unquoted",
+  "type": "xml",
+  "body": "<a v=1>t</a>",
+  "parseRules": "root.a",
+  "expected": "V:t"
+ },
+ {
+  "name": "edge xml text nel trim",
+  "type": "xml",
+  "body": "<a>5</a>",
+  "parseRules": "root.a",
+  "expected": "V:5"
+ },
+ {
+  "name": "edge xml text zwsp trim",
+  "type": "xml",
+  "body": "<a>​5​</a>",
+  "parseRules": "root.a",
+  "expected": "V:​5​"
+ },
+ {
+  "name": "edge xml text feff trim",
+  "type": "xml",
+  "body": "<a>﻿5﻿</a>",
+  "parseRules": "root.a",
+  "expected": "V:5"
+ },
+ {
+  "name": "edge xml deep count",
+  "type": "xml",
+  "body": "<r><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a><a>x</a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a></a><b>1</b></r>",
+  "parseRules": "root.r.b",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge xml text then child then text",
+  "type": "xml",
+  "body": "<a>x<b>1</b>y</a>",
+  "parseRules": "root.a.#text",
+  "expected": "V:xy"
+ },
+ {
+  "name": "edge xml tag with dash",
+  "type": "xml",
+  "body": "<a><b-c>1</b-c></a>",
+  "parseRules": "root.a.b-c",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge xml doctype lower",
+  "type": "xml",
+  "body": "<!doctype a><a>1</a>",
+  "parseRules": "root.a",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge xml pi inside",
+  "type": "xml",
+  "body": "<a><?pi x?>1</a>",
+  "parseRules": "root.a",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge csv vt",
+  "type": "csv",
+  "body": "a,b\u000b1,2",
+  "parseRules": "rows.0.b",
+  "expected": "V:2"
+ },
+ {
+  "name": "edge csv ff",
+  "type": "csv",
+  "body": "a,b\f1,2",
+  "parseRules": "rows.0.b",
+  "expected": "V:2"
+ },
+ {
+  "name": "edge csv nel",
+  "type": "csv",
+  "body": "a,b1,2",
+  "parseRules": "rows.0.b",
+  "expected": "V:2"
+ },
+ {
+  "name": "edge csv header feff mid",
+  "type": "csv",
+  "body": "a,﻿b\n1,2",
+  "parseRules": "rows.0.b",
+  "expected": "V:2"
+ },
+ {
+  "name": "edge csv header nel",
+  "type": "csv",
+  "body": "a,b ,c\n1,2,3",
+  "parseRules": "rows.*count",
+  "expected": "V:2"
+ },
+ {
+  "name": "edge csv combining after quote",
+  "type": "csv",
+  "body": "a,b\n\"x\"́,2",
+  "parseRules": "rows.0.a",
+  "expected": "V:x́"
+ },
+ {
+  "name": "edge csv combining after comma",
+  "type": "csv",
+  "body": "a,b\n1,́2",
+  "parseRules": "rows.0.b",
+  "expected": "V:́2"
+ },
+ {
+  "name": "edge json autodetect csv blank first",
+  "type": "json",
+  "body": "\n\n a,b\n1,2",
+  "parseRules": "rows.0.b",
+  "expected": "V:2"
+ },
+ {
+  "name": "edge json autodetect feed tag",
+  "type": "json",
+  "body": "<feed><entry><title>A</title></entry></feed>",
+  "parseRules": "items.0.title",
+  "expected": "V:A"
+ },
+ {
+  "name": "edge json autodetect rss word",
+  "type": "json",
+  "body": "<rssx><a>1</a></rssx>",
+  "parseRules": "root.rssx.a",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge json autodetect html tag",
+  "type": "json",
+  "body": "<html><body>1</body></html>",
+  "parseRules": "root.html.body",
+  "expected": "V:<html><body>1</body></html>"
+ },
+ {
+  "name": "edge json autodetect htmlx",
+  "type": "json",
+  "body": "<htmlx>1</htmlx>",
+  "parseRules": "root.htmlx",
+  "expected": "V:1"
+ },
+ {
+  "name": "edge fmt length zwj",
+  "type": "json",
+  "body": "{\"v\":\"a‍b\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 1,
+  "expected": "V:a‍"
+ },
+ {
+  "name": "edge fmt length hangul",
+  "type": "json",
+  "body": "{\"v\":\"각x\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 1,
+  "expected": "V:각"
+ },
+ {
+  "name": "edge fmt length devanagari",
+  "type": "json",
+  "body": "{\"v\":\"क्षa\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 1,
+  "expected": "V:क्ष"
+ },
+ {
+  "name": "edge fmt length skin tone",
+  "type": "json",
+  "body": "{\"v\":\"👍🏽x\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 1,
+  "expected": "V:👍🏽"
+ },
+ {
+  "name": "edge fmt length keycap",
+  "type": "json",
+  "body": "{\"v\":\"1️⃣x\"}",
+  "parseRules": "v",
+  "format": "none",
+  "length": 1,
+  "expected": "V:1️⃣"
+ }
+]

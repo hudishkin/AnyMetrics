@@ -1,0 +1,2696 @@
+[
+ {
+  "name": "nested key",
+  "body": "{\"a\":{\"b\":1}}",
+  "rules": "a.b",
+  "expected": "1"
+ },
+ {
+  "name": "missing key",
+  "body": "{\"a\":1}",
+  "rules": "b",
+  "expected": "null"
+ },
+ {
+  "name": "null value",
+  "body": "{\"a\":null}",
+  "rules": "a",
+  "expected": "null"
+ },
+ {
+  "name": "empty rules -> root object",
+  "body": "{\"a\":1}",
+  "rules": "",
+  "expected": "{\n  \"a\" : 1\n}"
+ },
+ {
+  "name": "empty rules -> root scalar string",
+  "body": "\"abc\"",
+  "rules": "",
+  "expected": "abc"
+ },
+ {
+  "name": "top-level number with rule",
+  "body": "5",
+  "rules": "a",
+  "expected": "null"
+ },
+ {
+  "name": "top-level number no rule",
+  "body": "5",
+  "rules": "",
+  "expected": "5"
+ },
+ {
+  "name": "top-level string with rule",
+  "body": "\"x\"",
+  "rules": "a",
+  "expected": "null"
+ },
+ {
+  "name": "top-level true",
+  "body": "true",
+  "rules": "",
+  "expected": "true"
+ },
+ {
+  "name": "top-level null",
+  "body": "null",
+  "rules": "",
+  "expected": "null"
+ },
+ {
+  "name": "not json",
+  "body": "hello",
+  "rules": "a",
+  "expected": "hello"
+ },
+ {
+  "name": "empty body",
+  "body": "",
+  "rules": "a",
+  "expected": ""
+ },
+ {
+  "name": "whitespace around json",
+  "body": "  {\"a\":1}  \n",
+  "rules": "a",
+  "expected": "1"
+ },
+ {
+  "name": "bom",
+  "body": "﻿{\"a\":1}",
+  "rules": "a",
+  "expected": "1"
+ },
+ {
+  "name": "double dot",
+  "body": "{\"a\":{\"b\":1},\"\":{\"b\":2}}",
+  "rules": "a..b",
+  "expected": "null"
+ },
+ {
+  "name": "trailing dot",
+  "body": "{\"a\":1}",
+  "rules": "a.",
+  "expected": "null"
+ },
+ {
+  "name": "leading dot",
+  "body": "{\"a\":1}",
+  "rules": ".a",
+  "expected": "null"
+ },
+ {
+  "name": "only dot",
+  "body": "{\"a\":1}",
+  "rules": ".",
+  "expected": "null"
+ },
+ {
+  "name": "empty key exists",
+  "body": "{\"\":5}",
+  "rules": "\"\"",
+  "expected": "5"
+ },
+ {
+  "name": "quoted key with dot",
+  "body": "{\"a.b\":1}",
+  "rules": "\"a.b\"",
+  "expected": "1"
+ },
+ {
+  "name": "quoted key with space",
+  "body": "{\"a b\":1}",
+  "rules": "\"a b\"",
+  "expected": "1"
+ },
+ {
+  "name": "escaped quote",
+  "body": "{\"say \\\"hi\\\"\":\"ok\"}",
+  "rules": "\"say \"\"hi\"\"\"",
+  "expected": "ok"
+ },
+ {
+  "name": "unclosed quote",
+  "body": "{\"a.b\":1,\"a\":{\"b\":2}}",
+  "rules": "\"a.b",
+  "expected": "1"
+ },
+ {
+  "name": "quote in middle",
+  "body": "{\"a\\\"b\":1}",
+  "rules": "a\"b",
+  "expected": "1"
+ },
+ {
+  "name": "quoted then text",
+  "body": "{\"ab\":1,\"a\":2}",
+  "rules": "\"a\"b",
+  "expected": "1"
+ },
+ {
+  "name": "key with spaces unquoted",
+  "body": "{\"a b\":1}",
+  "rules": "a b",
+  "expected": "1"
+ },
+ {
+  "name": "unicode key",
+  "body": "{\"цена\":7}",
+  "rules": "цена",
+  "expected": "7"
+ },
+ {
+  "name": "emoji key",
+  "body": "{\"🔥\":1}",
+  "rules": "🔥",
+  "expected": "1"
+ },
+ {
+  "name": "index into array",
+  "body": "{\"a\":[10,20]}",
+  "rules": "a.1",
+  "expected": "20"
+ },
+ {
+  "name": "index out of range",
+  "body": "{\"a\":[10]}",
+  "rules": "a.5",
+  "expected": "null"
+ },
+ {
+  "name": "index on object digit key",
+  "body": "{\"a\":{\"1\":\"x\"}}",
+  "rules": "a.1",
+  "expected": "x"
+ },
+ {
+  "name": "year key",
+  "body": "{\"data\":{\"2026\":{\"d\":[\"16\"]}}}",
+  "rules": "data.2026.d.0",
+  "expected": "16"
+ },
+ {
+  "name": "quoted year key",
+  "body": "{\"data\":{\"2026\":1}}",
+  "rules": "data.\"2026\"",
+  "expected": "1"
+ },
+ {
+  "name": "quoted index on array",
+  "body": "{\"a\":[10,20]}",
+  "rules": "a.\"1\"",
+  "expected": "20"
+ },
+ {
+  "name": "leading zeros index",
+  "body": "{\"a\":[10,20]}",
+  "rules": "a.01",
+  "expected": "20"
+ },
+ {
+  "name": "leading zeros key",
+  "body": "{\"a\":{\"1\":\"one\",\"01\":\"k\"}}",
+  "rules": "a.01",
+  "expected": "k"
+ },
+ {
+  "name": "huge index",
+  "body": "{\"a\":[1]}",
+  "rules": "a.99999999999999999999",
+  "expected": "null"
+ },
+ {
+  "name": "huge index on object",
+  "body": "{\"a\":{\"99999999999999999999\":3}}",
+  "rules": "a.99999999999999999999",
+  "expected": "3"
+ },
+ {
+  "name": "digit-alpha segment on array",
+  "body": "{\"a\":[1,2]}",
+  "rules": "a.1a",
+  "expected": "null"
+ },
+ {
+  "name": "digit-alpha segment on array then key",
+  "body": "{\"a\":[{\"b\":1}],\"b\":9}",
+  "rules": "a.1a.b",
+  "expected": "null"
+ },
+ {
+  "name": "digit-alpha key on object",
+  "body": "{\"a\":{\"1a\":5}}",
+  "rules": "a.1a",
+  "expected": "5"
+ },
+ {
+  "name": "date key",
+  "body": "{\"d\":{\"2026-12-10\":{\"v\":5}}}",
+  "rules": "d.2026-12-10.v",
+  "expected": "5"
+ },
+ {
+  "name": "colon key",
+  "body": "{\"s\":{\"0:0:0\":{\"o\":{\"0\":[0.89]}}}}",
+  "rules": "s.0:0:0.o.0.0",
+  "expected": "0.89"
+ },
+ {
+  "name": "negative-looking segment",
+  "body": "{\"a\":[1,2],\"-1\":3}",
+  "rules": "-1",
+  "expected": "3"
+ },
+ {
+  "name": "digit segment on scalar",
+  "body": "{\"a\":5}",
+  "rules": "a.0",
+  "expected": "null"
+ },
+ {
+  "name": "digit segment on string",
+  "body": "{\"a\":\"hello\"}",
+  "rules": "a.0",
+  "expected": "null"
+ },
+ {
+  "name": "key on array",
+  "body": "{\"a\":[1,2]}",
+  "rules": "a.b",
+  "expected": "null"
+ },
+ {
+  "name": "arabic-indic digit key",
+  "body": "{\"a\":{\"٣\":1}}",
+  "rules": "a.٣",
+  "expected": "1"
+ },
+ {
+  "name": "superscript key",
+  "body": "{\"a\":{\"²\":1}}",
+  "rules": "a.²",
+  "expected": "1"
+ },
+ {
+  "name": "fullwidth digit on array",
+  "body": "{\"a\":[1,2]}",
+  "rules": "a.１",
+  "expected": "null"
+ },
+ {
+  "name": "root array index",
+  "body": "[5,6]",
+  "rules": "1",
+  "expected": "6"
+ },
+ {
+  "name": "root array digit-alpha",
+  "body": "[5,6]",
+  "rules": "1x",
+  "expected": "null"
+ },
+ {
+  "name": "number int",
+  "body": "{\"v\":1}",
+  "rules": "v",
+  "expected": "1"
+ },
+ {
+  "name": "number neg int",
+  "body": "{\"v\":-3}",
+  "rules": "v",
+  "expected": "-3"
+ },
+ {
+  "name": "number float",
+  "body": "{\"v\":1.5}",
+  "rules": "v",
+  "expected": "1.5"
+ },
+ {
+  "name": "number float trailing zero",
+  "body": "{\"v\":1.50}",
+  "rules": "v",
+  "expected": "1.5"
+ },
+ {
+  "name": "number one point zero",
+  "body": "{\"v\":1.0}",
+  "rules": "v",
+  "expected": "1"
+ },
+ {
+  "name": "number zero",
+  "body": "{\"v\":0}",
+  "rules": "v",
+  "expected": "0"
+ },
+ {
+  "name": "number neg zero",
+  "body": "{\"v\":-0}",
+  "rules": "v",
+  "expected": "0"
+ },
+ {
+  "name": "number neg zero float",
+  "body": "{\"v\":-0.0}",
+  "rules": "v",
+  "expected": "0"
+ },
+ {
+  "name": "number small exp",
+  "body": "{\"v\":1e-7}",
+  "rules": "v",
+  "expected": "1e-7"
+ },
+ {
+  "name": "number 0.1",
+  "body": "{\"v\":0.1}",
+  "rules": "v",
+  "expected": "0.1"
+ },
+ {
+  "name": "number sum-ish",
+  "body": "{\"v\":0.30000000000000004}",
+  "rules": "v",
+  "expected": "0.30000000000000004"
+ },
+ {
+  "name": "number big exp",
+  "body": "{\"v\":1e21}",
+  "rules": "v",
+  "expected": "1e+21"
+ },
+ {
+  "name": "number exp int",
+  "body": "{\"v\":1E3}",
+  "rules": "v",
+  "expected": "1000"
+ },
+ {
+  "name": "number 2^53",
+  "body": "{\"v\":9007199254740992}",
+  "rules": "v",
+  "expected": "9007199254740992"
+ },
+ {
+  "name": "number 2^53+1",
+  "body": "{\"v\":9007199254740993}",
+  "rules": "v",
+  "expected": "9007199254740992"
+ },
+ {
+  "name": "number 20 digits",
+  "body": "{\"v\":12345678901234567890}",
+  "rules": "v",
+  "expected": "12345678901234567000"
+ },
+ {
+  "name": "number long fraction",
+  "body": "{\"v\":3.14159265358979323846}",
+  "rules": "v",
+  "expected": "3.141592653589793"
+ },
+ {
+  "name": "number tiny",
+  "body": "{\"v\":5e-324}",
+  "rules": "v",
+  "expected": "5e-324"
+ },
+ {
+  "name": "number large float",
+  "body": "{\"v\":123456789.123}",
+  "rules": "v",
+  "expected": "123456789.123"
+ },
+ {
+  "name": "number 1e16",
+  "body": "{\"v\":10000000000000000}",
+  "rules": "v",
+  "expected": "10000000000000000"
+ },
+ {
+  "name": "number 1.5e16",
+  "body": "{\"v\":15000000000000000}",
+  "rules": "v",
+  "expected": "15000000000000000"
+ },
+ {
+  "name": "number neg float",
+  "body": "{\"v\":-2.25}",
+  "rules": "v",
+  "expected": "-2.25"
+ },
+ {
+  "name": "number e+ notation",
+  "body": "{\"v\":2.5e+3}",
+  "rules": "v",
+  "expected": "2500"
+ },
+ {
+  "name": "number price",
+  "body": "{\"v\":92.5}",
+  "rules": "v",
+  "expected": "92.5"
+ },
+ {
+  "name": "number lat",
+  "body": "{\"v\":-30.326767157793}",
+  "rules": "v",
+  "expected": "-30.326767157793"
+ },
+ {
+  "name": "bool true",
+  "body": "{\"v\":true}",
+  "rules": "v",
+  "expected": "true"
+ },
+ {
+  "name": "bool false",
+  "body": "{\"v\":false}",
+  "rules": "v",
+  "expected": "false"
+ },
+ {
+  "name": "string number",
+  "body": "{\"v\":\"16\"}",
+  "rules": "v",
+  "expected": "16"
+ },
+ {
+  "name": "string with slash",
+  "body": "{\"v\":\"a/b\"}",
+  "rules": "v",
+  "expected": "a/b"
+ },
+ {
+  "name": "string with unicode",
+  "body": "{\"v\":\"Ха 🔥\"}",
+  "rules": "v",
+  "expected": "Ха 🔥"
+ },
+ {
+  "name": "string with newline",
+  "body": "{\"v\":\"a\\nb\"}",
+  "rules": "v",
+  "expected": "a\nb"
+ },
+ {
+  "name": "empty string",
+  "body": "{\"v\":\"\"}",
+  "rules": "v",
+  "expected": ""
+ },
+ {
+  "name": "array result",
+  "body": "{\"a\":[1,\"x\",null,true]}",
+  "rules": "a",
+  "expected": "[\n  1,\n  \"x\",\n  null,\n  true\n]"
+ },
+ {
+  "name": "empty array result",
+  "body": "{\"a\":[]}",
+  "rules": "a",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "empty object result",
+  "body": "{\"o\":{}}",
+  "rules": "o",
+  "expected": "{\n\n}"
+ },
+ {
+  "name": "nested array result",
+  "body": "{\"a\":[[1,2],{\"k\":\"v/w\"}]}",
+  "rules": "a",
+  "expected": "[\n  [\n    1,\n    2\n  ],\n  {\n    \"k\" : \"v\\/w\"\n  }\n]"
+ },
+ {
+  "name": "array with unicode and escapes",
+  "body": "{\"a\":[\"é\",\"\\\"q\\\"\",\"tab\\t\",\"\\u0001\"]}",
+  "rules": "a",
+  "expected": "[\n  \"é\",\n  \"\\\"q\\\"\",\n  \"tab\\t\",\n  \"\\u0001\"\n]"
+ },
+ {
+  "name": "sum",
+  "body": "{\"a\":[{\"v\":1},{\"v\":2},{\"v\":3.5}]}",
+  "rules": "a.*+.v",
+  "expected": "6.5"
+ },
+ {
+  "name": "sum direct numbers",
+  "body": "{\"a\":[1,2,3]}",
+  "rules": "a.*+",
+  "expected": "6"
+ },
+ {
+  "name": "avg",
+  "body": "{\"a\":[1,2]}",
+  "rules": "a.*avg",
+  "expected": "1.5"
+ },
+ {
+  "name": "avg fraction",
+  "body": "{\"a\":[1,2,2]}",
+  "rules": "a.*avg",
+  "expected": "1.6666666666666667"
+ },
+ {
+  "name": "min max",
+  "body": "{\"a\":[3,-1,2]}",
+  "rules": "a.*min",
+  "expected": "-1"
+ },
+ {
+  "name": "max",
+  "body": "{\"a\":[3,-1,2]}",
+  "rules": "a.*max",
+  "expected": "3"
+ },
+ {
+  "name": "sum strings numeric",
+  "body": "{\"a\":[\"1\",\"2.5\"]}",
+  "rules": "a.*+",
+  "expected": "3.5"
+ },
+ {
+  "name": "sum strings with plus",
+  "body": "{\"a\":[\"+1\",\"2\"]}",
+  "rules": "a.*+",
+  "expected": "2"
+ },
+ {
+  "name": "sum strings with spaces",
+  "body": "{\"a\":[\" 1\",\"2 \"]}",
+  "rules": "a.*+",
+  "expected": "0"
+ },
+ {
+  "name": "sum string inf",
+  "body": "{\"a\":[\"inf\",\"1\"]}",
+  "rules": "a.*+",
+  "expected": "1"
+ },
+ {
+  "name": "sum string Infinity",
+  "body": "{\"a\":[\"Infinity\",\"1\"]}",
+  "rules": "a.*+",
+  "expected": "1"
+ },
+ {
+  "name": "sum string nan",
+  "body": "{\"a\":[\"nan\",\"1\"]}",
+  "rules": "a.*+",
+  "expected": "1"
+ },
+ {
+  "name": "sum hex string",
+  "body": "{\"a\":[\"0x10\",\"1\"]}",
+  "rules": "a.*+",
+  "expected": "1"
+ },
+ {
+  "name": "sum with commas",
+  "body": "{\"a\":[\"1,000\",\"1\"]}",
+  "rules": "a.*+",
+  "expected": "1"
+ },
+ {
+  "name": "sum bools",
+  "body": "{\"a\":[true,true,false]}",
+  "rules": "a.*+",
+  "expected": "0"
+ },
+ {
+  "name": "sum nulls",
+  "body": "{\"a\":[null,1]}",
+  "rules": "a.*+",
+  "expected": "1"
+ },
+ {
+  "name": "sum empty",
+  "body": "{\"a\":[]}",
+  "rules": "a.*+",
+  "expected": "0"
+ },
+ {
+  "name": "sum on object",
+  "body": "{\"a\":{\"x\":1}}",
+  "rules": "a.*+",
+  "expected": "0"
+ },
+ {
+  "name": "sum huge -> overflow int",
+  "body": "{\"a\":[10000000000000000000,10000000000000000000]}",
+  "rules": "a.*+",
+  "expected": "20000000000000000000"
+ },
+ {
+  "name": "sum 2^63",
+  "body": "{\"a\":[9223372036854776000,1]}",
+  "rules": "a.*+",
+  "expected": "9223372036854776000"
+ },
+ {
+  "name": "sum big exact float",
+  "body": "{\"a\":[10000000000000000,1]}",
+  "rules": "a.*+",
+  "expected": "10000000000000000"
+ },
+ {
+  "name": "avg tiny",
+  "body": "{\"a\":[1e-7,1e-7]}",
+  "rules": "a.*avg",
+  "expected": "1e-7"
+ },
+ {
+  "name": "sum 0.1+0.2",
+  "body": "{\"a\":[0.1,0.2]}",
+  "rules": "a.*+",
+  "expected": "0.30000000000000004"
+ },
+ {
+  "name": "sum negative zero",
+  "body": "{\"a\":[0,0]}",
+  "rules": "a.*+",
+  "expected": "0"
+ },
+ {
+  "name": "sum nested arrays",
+  "body": "{\"a\":[[1,2],[3]]}",
+  "rules": "a.*+.0",
+  "expected": "4"
+ },
+ {
+  "name": "aggregate then more",
+  "body": "{\"a\":[{\"v\":{\"w\":2}},{\"v\":{\"w\":3}}]}",
+  "rules": "a.*+.v.w",
+  "expected": "5"
+ },
+ {
+  "name": "sum sci strings",
+  "body": "{\"a\":[\"1e2\",\"1E2\"]}",
+  "rules": "a.*+",
+  "expected": "200"
+ },
+ {
+  "name": "sum dot-leading string",
+  "body": "{\"a\":[\".5\",\"5.\"]}",
+  "rules": "a.*+",
+  "expected": "5.5"
+ },
+ {
+  "name": "first",
+  "body": "{\"a\":[{\"n\":\"x\"},{\"n\":\"y\"}]}",
+  "rules": "a.*first.n",
+  "expected": "x"
+ },
+ {
+  "name": "last",
+  "body": "{\"a\":[{\"n\":\"x\"},{\"n\":\"y\"}]}",
+  "rules": "a.*last.n",
+  "expected": "y"
+ },
+ {
+  "name": "count",
+  "body": "{\"a\":[1,2,3]}",
+  "rules": "a.*count",
+  "expected": "3"
+ },
+ {
+  "name": "count empty",
+  "body": "{\"a\":[]}",
+  "rules": "a.*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "count on object",
+  "body": "{\"a\":{\"x\":1}}",
+  "rules": "a.*count",
+  "expected": "{\n  \"x\" : 1\n}"
+ },
+ {
+  "name": "first on empty",
+  "body": "{\"a\":[]}",
+  "rules": "a.*first",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "first on object",
+  "body": "{\"a\":{\"x\":1}}",
+  "rules": "a.*first",
+  "expected": "{\n  \"x\" : 1\n}"
+ },
+ {
+  "name": "first on scalar",
+  "body": "{\"a\":5}",
+  "rules": "a.*first",
+  "expected": "5"
+ },
+ {
+  "name": "last of last",
+  "body": "{\"a\":[[1,2],[3,4]]}",
+  "rules": "a.*last.*last",
+  "expected": "4"
+ },
+ {
+  "name": "count after missing",
+  "body": "{\"a\":1}",
+  "rules": "b.*count",
+  "expected": "null"
+ },
+ {
+  "name": "unknown star",
+  "body": "{\"*foo\":1}",
+  "rules": "*foo",
+  "expected": "1"
+ },
+ {
+  "name": "filter eq count",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[st=online].*count",
+  "expected": "2"
+ },
+ {
+  "name": "filter neq",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[st!=online].*first.n",
+  "expected": "s2"
+ },
+ {
+  "name": "filter gt",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[cpu>50].*last.n",
+  "expected": "s3"
+ },
+ {
+  "name": "filter gte float",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[cpu>=72.5].*count",
+  "expected": "null"
+ },
+ {
+  "name": "filter lt",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[cpu<50].*first.n",
+  "expected": "s1"
+ },
+ {
+  "name": "filter lte",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[cpu<=45].*count",
+  "expected": "1"
+ },
+ {
+  "name": "filter numeric eq",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[cpu=45].*first.n",
+  "expected": "s1"
+ },
+ {
+  "name": "filter numeric eq float",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[cpu=72.5].*first.n",
+  "expected": "null"
+ },
+ {
+  "name": "filter dot value unquoted",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[cpu>72.5].*count",
+  "expected": "null"
+ },
+ {
+  "name": "filter dot value quoted",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.\"*[cpu>=72.5]\".*count",
+  "expected": "2"
+ },
+ {
+  "name": "filter on string numbers gt",
+  "body": "{\"s\":[{\"v\":\"5\"},{\"v\":\"50\"}]}",
+  "rules": "s.*[v>10].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "filter bool eq",
+  "body": "{\"s\":[{\"ok\":true},{\"ok\":false}]}",
+  "rules": "s.*[ok=true].*count",
+  "expected": "1"
+ },
+ {
+  "name": "filter bool gt",
+  "body": "{\"s\":[{\"ok\":true},{\"ok\":false}]}",
+  "rules": "s.*[ok>0].*count",
+  "expected": "1"
+ },
+ {
+  "name": "filter null neq",
+  "body": "{\"s\":[{\"v\":null},{\"v\":1}]}",
+  "rules": "s.*[v!=1].*count",
+  "expected": "1"
+ },
+ {
+  "name": "filter missing field eq empty",
+  "body": "{\"s\":[{},{\"v\":1}]}",
+  "rules": "s.*[v=].*count",
+  "expected": "1"
+ },
+ {
+  "name": "filter on object",
+  "body": "{\"s\":{\"v\":1}}",
+  "rules": "s.*[v=1].v",
+  "expected": "1"
+ },
+ {
+  "name": "filter result stringify",
+  "body": "{\"s\":[{\"v\":1},{\"v\":2}]}",
+  "rules": "s.*[v=2]",
+  "expected": "[\n  {\n    \"v\" : 2\n  }\n]"
+ },
+ {
+  "name": "filter value with eq",
+  "body": "{\"s\":[{\"v\":\"a=b\"}]}",
+  "rules": "s.*[v=a=b].*count",
+  "expected": "1"
+ },
+ {
+  "name": "filter op inside field",
+  "body": "{\"s\":[{\"a>b\":1}]}",
+  "rules": "s.*[a>b=1].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "filter empty field",
+  "body": "{\"s\":[{\"v\":1}]}",
+  "rules": "s.*[=1].*count",
+  "expected": "null"
+ },
+ {
+  "name": "filter no op",
+  "body": "{\"s\":[{\"v\":1}]}",
+  "rules": "s.*[v].*count",
+  "expected": "null"
+ },
+ {
+  "name": "filter value inf",
+  "body": "{\"s\":[{\"v\":1}]}",
+  "rules": "s.*[v<inf].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "filter value plus",
+  "body": "{\"s\":[{\"v\":5}]}",
+  "rules": "s.*[v>+1].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "filter value hex",
+  "body": "{\"s\":[{\"v\":5}]}",
+  "rules": "s.*[v>0x1].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "filter value spaces",
+  "body": "{\"s\":[{\"v\":5}]}",
+  "rules": "s.*[v> 1].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "filter numeric eq 1.0",
+  "body": "{\"s\":[{\"v\":1},{\"v\":1.5}]}",
+  "rules": "s.*[v=1].*count",
+  "expected": "1"
+ },
+ {
+  "name": "filter numeric eq exp",
+  "body": "{\"s\":[{\"v\":1e-7}]}",
+  "rules": "s.*[v=1e-7].*count",
+  "expected": "1"
+ },
+ {
+  "name": "filter then index",
+  "body": "{\"s\":[{\"v\":1,\"n\":\"a\"},{\"v\":1,\"n\":\"b\"}]}",
+  "rules": "s.*[v=1].1.n",
+  "expected": "b"
+ },
+ {
+  "name": "filter then sum",
+  "body": "{\"s\":[{\"v\":1,\"n\":2},{\"v\":1,\"n\":3},{\"v\":0,\"n\":100}]}",
+  "rules": "s.*[v=1].*+.n",
+  "expected": "5"
+ },
+ {
+  "name": "filter nested field",
+  "body": "{\"s\":[{\"a\":{\"b\":1}}]}",
+  "rules": "s.*[a.b=1].*count",
+  "expected": "null"
+ },
+ {
+  "name": "two filters",
+  "body": "{\"s\":[{\"n\":\"s1\",\"st\":\"online\",\"cpu\":45},{\"n\":\"s2\",\"st\":\"offline\",\"cpu\":90},{\"n\":\"s3\",\"st\":\"online\",\"cpu\":72.5}]}",
+  "rules": "s.*[st=online].*[cpu>50].*first.n",
+  "expected": "s3"
+ },
+ {
+  "name": "fmt direct 0 1e-5",
+  "body": "{\"v\":1e-5}",
+  "rules": "v",
+  "expected": "0.00001"
+ },
+ {
+  "name": "fmt sum 0 1e-5",
+  "body": "{\"a\":[1e-5]}",
+  "rules": "a.*+",
+  "expected": "0.00001"
+ },
+ {
+  "name": "fmt avg 0 1e-5",
+  "body": "{\"a\":[1e-5,1e-5]}",
+  "rules": "a.*avg",
+  "expected": "0.00001"
+ },
+ {
+  "name": "fmt filter 0 1e-5",
+  "body": "{\"s\":[{\"v\":1e-5,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 0 1e-5",
+  "body": "{\"a\":[\"1e-5\"]}",
+  "rules": "a.*+",
+  "expected": "0.00001"
+ },
+ {
+  "name": "fmt direct 1 1e-6",
+  "body": "{\"v\":1e-6}",
+  "rules": "v",
+  "expected": "0.000001"
+ },
+ {
+  "name": "fmt sum 1 1e-6",
+  "body": "{\"a\":[1e-6]}",
+  "rules": "a.*+",
+  "expected": "0.000001"
+ },
+ {
+  "name": "fmt avg 1 1e-6",
+  "body": "{\"a\":[1e-6,1e-6]}",
+  "rules": "a.*avg",
+  "expected": "0.000001"
+ },
+ {
+  "name": "fmt filter 1 1e-6",
+  "body": "{\"s\":[{\"v\":1e-6,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 1 1e-6",
+  "body": "{\"a\":[\"1e-6\"]}",
+  "rules": "a.*+",
+  "expected": "0.000001"
+ },
+ {
+  "name": "fmt direct 2 1.5e-6",
+  "body": "{\"v\":1.5e-6}",
+  "rules": "v",
+  "expected": "0.0000015"
+ },
+ {
+  "name": "fmt sum 2 1.5e-6",
+  "body": "{\"a\":[1.5e-6]}",
+  "rules": "a.*+",
+  "expected": "0.0000015"
+ },
+ {
+  "name": "fmt avg 2 1.5e-6",
+  "body": "{\"a\":[1.5e-6,1.5e-6]}",
+  "rules": "a.*avg",
+  "expected": "0.0000015"
+ },
+ {
+  "name": "fmt filter 2 1.5e-6",
+  "body": "{\"s\":[{\"v\":1.5e-6,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 2 1.5e-6",
+  "body": "{\"a\":[\"1.5e-6\"]}",
+  "rules": "a.*+",
+  "expected": "0.0000015"
+ },
+ {
+  "name": "fmt direct 3 1e-7",
+  "body": "{\"v\":1e-7}",
+  "rules": "v",
+  "expected": "1e-7"
+ },
+ {
+  "name": "fmt sum 3 1e-7",
+  "body": "{\"a\":[1e-7]}",
+  "rules": "a.*+",
+  "expected": "1e-7"
+ },
+ {
+  "name": "fmt avg 3 1e-7",
+  "body": "{\"a\":[1e-7,1e-7]}",
+  "rules": "a.*avg",
+  "expected": "1e-7"
+ },
+ {
+  "name": "fmt filter 3 1e-7",
+  "body": "{\"s\":[{\"v\":1e-7,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=1e-7].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 3 1e-7",
+  "body": "{\"a\":[\"1e-7\"]}",
+  "rules": "a.*+",
+  "expected": "1e-7"
+ },
+ {
+  "name": "fmt direct 4 1.5e-7",
+  "body": "{\"v\":1.5e-7}",
+  "rules": "v",
+  "expected": "1.5e-7"
+ },
+ {
+  "name": "fmt sum 4 1.5e-7",
+  "body": "{\"a\":[1.5e-7]}",
+  "rules": "a.*+",
+  "expected": "1.5e-7"
+ },
+ {
+  "name": "fmt avg 4 1.5e-7",
+  "body": "{\"a\":[1.5e-7,1.5e-7]}",
+  "rules": "a.*avg",
+  "expected": "1.5e-7"
+ },
+ {
+  "name": "fmt filter 4 1.5e-7",
+  "body": "{\"s\":[{\"v\":1.5e-7,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 4 1.5e-7",
+  "body": "{\"a\":[\"1.5e-7\"]}",
+  "rules": "a.*+",
+  "expected": "1.5e-7"
+ },
+ {
+  "name": "fmt direct 5 -1e-7",
+  "body": "{\"v\":-1e-7}",
+  "rules": "v",
+  "expected": "-1e-7"
+ },
+ {
+  "name": "fmt sum 5 -1e-7",
+  "body": "{\"a\":[-1e-7]}",
+  "rules": "a.*+",
+  "expected": "-1e-7"
+ },
+ {
+  "name": "fmt avg 5 -1e-7",
+  "body": "{\"a\":[-1e-7,-1e-7]}",
+  "rules": "a.*avg",
+  "expected": "-1e-7"
+ },
+ {
+  "name": "fmt filter 5 -1e-7",
+  "body": "{\"s\":[{\"v\":-1e-7,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=-1e-7].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 5 -1e-7",
+  "body": "{\"a\":[\"-1e-7\"]}",
+  "rules": "a.*+",
+  "expected": "-1e-7"
+ },
+ {
+  "name": "fmt direct 6 0.000001234",
+  "body": "{\"v\":0.000001234}",
+  "rules": "v",
+  "expected": "0.000001234"
+ },
+ {
+  "name": "fmt sum 6 0.000001234",
+  "body": "{\"a\":[0.000001234]}",
+  "rules": "a.*+",
+  "expected": "0.000001234"
+ },
+ {
+  "name": "fmt avg 6 0.000001234",
+  "body": "{\"a\":[0.000001234,0.000001234]}",
+  "rules": "a.*avg",
+  "expected": "0.000001234"
+ },
+ {
+  "name": "fmt filter 6 0.000001234",
+  "body": "{\"s\":[{\"v\":0.000001234,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 6 0.000001234",
+  "body": "{\"a\":[\"0.000001234\"]}",
+  "rules": "a.*+",
+  "expected": "0.000001234"
+ },
+ {
+  "name": "fmt direct 7 0.0000001234",
+  "body": "{\"v\":0.0000001234}",
+  "rules": "v",
+  "expected": "1.234e-7"
+ },
+ {
+  "name": "fmt sum 7 0.0000001234",
+  "body": "{\"a\":[0.0000001234]}",
+  "rules": "a.*+",
+  "expected": "1.234e-7"
+ },
+ {
+  "name": "fmt avg 7 0.0000001234",
+  "body": "{\"a\":[0.0000001234,0.0000001234]}",
+  "rules": "a.*avg",
+  "expected": "1.234e-7"
+ },
+ {
+  "name": "fmt filter 7 0.0000001234",
+  "body": "{\"s\":[{\"v\":0.0000001234,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 7 0.0000001234",
+  "body": "{\"a\":[\"0.0000001234\"]}",
+  "rules": "a.*+",
+  "expected": "1.234e-7"
+ },
+ {
+  "name": "fmt direct 8 123e-20",
+  "body": "{\"v\":123e-20}",
+  "rules": "v",
+  "expected": "1.23e-18"
+ },
+ {
+  "name": "fmt sum 8 123e-20",
+  "body": "{\"a\":[123e-20]}",
+  "rules": "a.*+",
+  "expected": "1.23e-18"
+ },
+ {
+  "name": "fmt avg 8 123e-20",
+  "body": "{\"a\":[123e-20,123e-20]}",
+  "rules": "a.*avg",
+  "expected": "1.23e-18"
+ },
+ {
+  "name": "fmt filter 8 123e-20",
+  "body": "{\"s\":[{\"v\":123e-20,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 8 123e-20",
+  "body": "{\"a\":[\"123e-20\"]}",
+  "rules": "a.*+",
+  "expected": "1.23e-18"
+ },
+ {
+  "name": "fmt direct 9 1e20",
+  "body": "{\"v\":1e20}",
+  "rules": "v",
+  "expected": "100000000000000000000"
+ },
+ {
+  "name": "fmt sum 9 1e20",
+  "body": "{\"a\":[1e20]}",
+  "rules": "a.*+",
+  "expected": "100000000000000000000"
+ },
+ {
+  "name": "fmt avg 9 1e20",
+  "body": "{\"a\":[1e20,1e20]}",
+  "rules": "a.*avg",
+  "expected": "100000000000000000000"
+ },
+ {
+  "name": "fmt filter 9 1e20",
+  "body": "{\"s\":[{\"v\":1e20,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=100000000000000000000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 9 1e20",
+  "body": "{\"a\":[\"1e20\"]}",
+  "rules": "a.*+",
+  "expected": "100000000000000000000"
+ },
+ {
+  "name": "fmt direct 10 1e21",
+  "body": "{\"v\":1e21}",
+  "rules": "v",
+  "expected": "1e+21"
+ },
+ {
+  "name": "fmt sum 10 1e21",
+  "body": "{\"a\":[1e21]}",
+  "rules": "a.*+",
+  "expected": "1e+21"
+ },
+ {
+  "name": "fmt avg 10 1e21",
+  "body": "{\"a\":[1e21,1e21]}",
+  "rules": "a.*avg",
+  "expected": "1e+21"
+ },
+ {
+  "name": "fmt filter 10 1e21",
+  "body": "{\"s\":[{\"v\":1e21,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=1e+21].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 10 1e21",
+  "body": "{\"a\":[\"1e21\"]}",
+  "rules": "a.*+",
+  "expected": "1e+21"
+ },
+ {
+  "name": "fmt direct 11 1.2345e21",
+  "body": "{\"v\":1.2345e21}",
+  "rules": "v",
+  "expected": "1.2345e+21"
+ },
+ {
+  "name": "fmt sum 11 1.2345e21",
+  "body": "{\"a\":[1.2345e21]}",
+  "rules": "a.*+",
+  "expected": "1.2345e+21"
+ },
+ {
+  "name": "fmt avg 11 1.2345e21",
+  "body": "{\"a\":[1.2345e21,1.2345e21]}",
+  "rules": "a.*avg",
+  "expected": "1.2345e+21"
+ },
+ {
+  "name": "fmt filter 11 1.2345e21",
+  "body": "{\"s\":[{\"v\":1.2345e21,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 11 1.2345e21",
+  "body": "{\"a\":[\"1.2345e21\"]}",
+  "rules": "a.*+",
+  "expected": "1.2345e+21"
+ },
+ {
+  "name": "fmt direct 12 123456789012345680000",
+  "body": "{\"v\":123456789012345680000}",
+  "rules": "v",
+  "expected": "123456789012345680000"
+ },
+ {
+  "name": "fmt sum 12 123456789012345680000",
+  "body": "{\"a\":[123456789012345680000]}",
+  "rules": "a.*+",
+  "expected": "123456789012345680000"
+ },
+ {
+  "name": "fmt avg 12 123456789012345680000",
+  "body": "{\"a\":[123456789012345680000,123456789012345680000]}",
+  "rules": "a.*avg",
+  "expected": "123456789012345680000"
+ },
+ {
+  "name": "fmt filter 12 123456789012345680000",
+  "body": "{\"s\":[{\"v\":123456789012345680000,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=123456789012345680000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 12 123456789012345680000",
+  "body": "{\"a\":[\"123456789012345680000\"]}",
+  "rules": "a.*+",
+  "expected": "123456789012345680000"
+ },
+ {
+  "name": "fmt direct 13 9007199254740991",
+  "body": "{\"v\":9007199254740991}",
+  "rules": "v",
+  "expected": "9007199254740991"
+ },
+ {
+  "name": "fmt sum 13 9007199254740991",
+  "body": "{\"a\":[9007199254740991]}",
+  "rules": "a.*+",
+  "expected": "9007199254740991"
+ },
+ {
+  "name": "fmt avg 13 9007199254740991",
+  "body": "{\"a\":[9007199254740991,9007199254740991]}",
+  "rules": "a.*avg",
+  "expected": "9007199254740991"
+ },
+ {
+  "name": "fmt filter 13 9007199254740991",
+  "body": "{\"s\":[{\"v\":9007199254740991,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=9007199254740991].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 13 9007199254740991",
+  "body": "{\"a\":[\"9007199254740991\"]}",
+  "rules": "a.*+",
+  "expected": "9007199254740991"
+ },
+ {
+  "name": "fmt direct 14 9007199254740992",
+  "body": "{\"v\":9007199254740992}",
+  "rules": "v",
+  "expected": "9007199254740992"
+ },
+ {
+  "name": "fmt sum 14 9007199254740992",
+  "body": "{\"a\":[9007199254740992]}",
+  "rules": "a.*+",
+  "expected": "9007199254740992"
+ },
+ {
+  "name": "fmt avg 14 9007199254740992",
+  "body": "{\"a\":[9007199254740992,9007199254740992]}",
+  "rules": "a.*avg",
+  "expected": "9007199254740992"
+ },
+ {
+  "name": "fmt filter 14 9007199254740992",
+  "body": "{\"s\":[{\"v\":9007199254740992,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=9007199254740992].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 14 9007199254740992",
+  "body": "{\"a\":[\"9007199254740992\"]}",
+  "rules": "a.*+",
+  "expected": "9007199254740992"
+ },
+ {
+  "name": "fmt direct 15 9007199254740994",
+  "body": "{\"v\":9007199254740994}",
+  "rules": "v",
+  "expected": "9007199254740994"
+ },
+ {
+  "name": "fmt sum 15 9007199254740994",
+  "body": "{\"a\":[9007199254740994]}",
+  "rules": "a.*+",
+  "expected": "9007199254740994"
+ },
+ {
+  "name": "fmt avg 15 9007199254740994",
+  "body": "{\"a\":[9007199254740994,9007199254740994]}",
+  "rules": "a.*avg",
+  "expected": "9007199254740994"
+ },
+ {
+  "name": "fmt filter 15 9007199254740994",
+  "body": "{\"s\":[{\"v\":9007199254740994,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=9007199254740994].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 15 9007199254740994",
+  "body": "{\"a\":[\"9007199254740994\"]}",
+  "rules": "a.*+",
+  "expected": "9007199254740994"
+ },
+ {
+  "name": "fmt direct 16 1.7976931348623157e308",
+  "body": "{\"v\":1.7976931348623157e308}",
+  "rules": "v",
+  "expected": "1.7976931348623157e+308"
+ },
+ {
+  "name": "fmt sum 16 1.7976931348623157e308",
+  "body": "{\"a\":[1.7976931348623157e308]}",
+  "rules": "a.*+",
+  "expected": "1.7976931348623157e+308"
+ },
+ {
+  "name": "fmt avg 16 1.7976931348623157e308",
+  "body": "{\"a\":[1.7976931348623157e308,1.7976931348623157e308]}",
+  "rules": "a.*avg",
+  "expected": "0"
+ },
+ {
+  "name": "fmt filter 16 1.7976931348623157e308",
+  "body": "{\"s\":[{\"v\":1.7976931348623157e308,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 16 1.7976931348623157e308",
+  "body": "{\"a\":[\"1.7976931348623157e308\"]}",
+  "rules": "a.*+",
+  "expected": "1.7976931348623157e+308"
+ },
+ {
+  "name": "fmt direct 17 2.2250738585072014e-308",
+  "body": "{\"v\":2.2250738585072014e-308}",
+  "rules": "v",
+  "expected": "2.2250738585072014e-308"
+ },
+ {
+  "name": "fmt sum 17 2.2250738585072014e-308",
+  "body": "{\"a\":[2.2250738585072014e-308]}",
+  "rules": "a.*+",
+  "expected": "2.2250738585072014e-308"
+ },
+ {
+  "name": "fmt avg 17 2.2250738585072014e-308",
+  "body": "{\"a\":[2.2250738585072014e-308,2.2250738585072014e-308]}",
+  "rules": "a.*avg",
+  "expected": "2.2250738585072014e-308"
+ },
+ {
+  "name": "fmt filter 17 2.2250738585072014e-308",
+  "body": "{\"s\":[{\"v\":2.2250738585072014e-308,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 17 2.2250738585072014e-308",
+  "body": "{\"a\":[\"2.2250738585072014e-308\"]}",
+  "rules": "a.*+",
+  "expected": "2.2250738585072014e-308"
+ },
+ {
+  "name": "fmt direct 18 4.9e-324",
+  "body": "{\"v\":4.9e-324}",
+  "rules": "v",
+  "expected": "5e-324"
+ },
+ {
+  "name": "fmt sum 18 4.9e-324",
+  "body": "{\"a\":[4.9e-324]}",
+  "rules": "a.*+",
+  "expected": "5e-324"
+ },
+ {
+  "name": "fmt avg 18 4.9e-324",
+  "body": "{\"a\":[4.9e-324,4.9e-324]}",
+  "rules": "a.*avg",
+  "expected": "5e-324"
+ },
+ {
+  "name": "fmt filter 18 4.9e-324",
+  "body": "{\"s\":[{\"v\":4.9e-324,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=5e-324].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 18 4.9e-324",
+  "body": "{\"a\":[\"4.9e-324\"]}",
+  "rules": "a.*+",
+  "expected": "5e-324"
+ },
+ {
+  "name": "fmt direct 19 100",
+  "body": "{\"v\":100}",
+  "rules": "v",
+  "expected": "100"
+ },
+ {
+  "name": "fmt sum 19 100",
+  "body": "{\"a\":[100]}",
+  "rules": "a.*+",
+  "expected": "100"
+ },
+ {
+  "name": "fmt avg 19 100",
+  "body": "{\"a\":[100,100]}",
+  "rules": "a.*avg",
+  "expected": "100"
+ },
+ {
+  "name": "fmt filter 19 100",
+  "body": "{\"s\":[{\"v\":100,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=100].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 19 100",
+  "body": "{\"a\":[\"100\"]}",
+  "rules": "a.*+",
+  "expected": "100"
+ },
+ {
+  "name": "fmt direct 20 1e2",
+  "body": "{\"v\":1e2}",
+  "rules": "v",
+  "expected": "100"
+ },
+ {
+  "name": "fmt sum 20 1e2",
+  "body": "{\"a\":[1e2]}",
+  "rules": "a.*+",
+  "expected": "100"
+ },
+ {
+  "name": "fmt avg 20 1e2",
+  "body": "{\"a\":[1e2,1e2]}",
+  "rules": "a.*avg",
+  "expected": "100"
+ },
+ {
+  "name": "fmt filter 20 1e2",
+  "body": "{\"s\":[{\"v\":1e2,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=100].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 20 1e2",
+  "body": "{\"a\":[\"1e2\"]}",
+  "rules": "a.*+",
+  "expected": "100"
+ },
+ {
+  "name": "fmt direct 21 0.5",
+  "body": "{\"v\":0.5}",
+  "rules": "v",
+  "expected": "0.5"
+ },
+ {
+  "name": "fmt sum 21 0.5",
+  "body": "{\"a\":[0.5]}",
+  "rules": "a.*+",
+  "expected": "0.5"
+ },
+ {
+  "name": "fmt avg 21 0.5",
+  "body": "{\"a\":[0.5,0.5]}",
+  "rules": "a.*avg",
+  "expected": "0.5"
+ },
+ {
+  "name": "fmt filter 21 0.5",
+  "body": "{\"s\":[{\"v\":0.5,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 21 0.5",
+  "body": "{\"a\":[\"0.5\"]}",
+  "rules": "a.*+",
+  "expected": "0.5"
+ },
+ {
+  "name": "fmt direct 22 -0.5",
+  "body": "{\"v\":-0.5}",
+  "rules": "v",
+  "expected": "-0.5"
+ },
+ {
+  "name": "fmt sum 22 -0.5",
+  "body": "{\"a\":[-0.5]}",
+  "rules": "a.*+",
+  "expected": "-0.5"
+ },
+ {
+  "name": "fmt avg 22 -0.5",
+  "body": "{\"a\":[-0.5,-0.5]}",
+  "rules": "a.*avg",
+  "expected": "-0.5"
+ },
+ {
+  "name": "fmt filter 22 -0.5",
+  "body": "{\"s\":[{\"v\":-0.5,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 22 -0.5",
+  "body": "{\"a\":[\"-0.5\"]}",
+  "rules": "a.*+",
+  "expected": "-0.5"
+ },
+ {
+  "name": "fmt direct 23 1234.5678",
+  "body": "{\"v\":1234.5678}",
+  "rules": "v",
+  "expected": "1234.5678"
+ },
+ {
+  "name": "fmt sum 23 1234.5678",
+  "body": "{\"a\":[1234.5678]}",
+  "rules": "a.*+",
+  "expected": "1234.5678"
+ },
+ {
+  "name": "fmt avg 23 1234.5678",
+  "body": "{\"a\":[1234.5678,1234.5678]}",
+  "rules": "a.*avg",
+  "expected": "1234.5678"
+ },
+ {
+  "name": "fmt filter 23 1234.5678",
+  "body": "{\"s\":[{\"v\":1234.5678,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 23 1234.5678",
+  "body": "{\"a\":[\"1234.5678\"]}",
+  "rules": "a.*+",
+  "expected": "1234.5678"
+ },
+ {
+  "name": "fmt direct 24 0.1",
+  "body": "{\"v\":0.1}",
+  "rules": "v",
+  "expected": "0.1"
+ },
+ {
+  "name": "fmt sum 24 0.1",
+  "body": "{\"a\":[0.1]}",
+  "rules": "a.*+",
+  "expected": "0.1"
+ },
+ {
+  "name": "fmt avg 24 0.1",
+  "body": "{\"a\":[0.1,0.1]}",
+  "rules": "a.*avg",
+  "expected": "0.1"
+ },
+ {
+  "name": "fmt filter 24 0.1",
+  "body": "{\"s\":[{\"v\":0.1,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 24 0.1",
+  "body": "{\"a\":[\"0.1\"]}",
+  "rules": "a.*+",
+  "expected": "0.1"
+ },
+ {
+  "name": "fmt direct 25 0.2",
+  "body": "{\"v\":0.2}",
+  "rules": "v",
+  "expected": "0.2"
+ },
+ {
+  "name": "fmt sum 25 0.2",
+  "body": "{\"a\":[0.2]}",
+  "rules": "a.*+",
+  "expected": "0.2"
+ },
+ {
+  "name": "fmt avg 25 0.2",
+  "body": "{\"a\":[0.2,0.2]}",
+  "rules": "a.*avg",
+  "expected": "0.2"
+ },
+ {
+  "name": "fmt filter 25 0.2",
+  "body": "{\"s\":[{\"v\":0.2,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 25 0.2",
+  "body": "{\"a\":[\"0.2\"]}",
+  "rules": "a.*+",
+  "expected": "0.2"
+ },
+ {
+  "name": "fmt direct 26 0.7",
+  "body": "{\"v\":0.7}",
+  "rules": "v",
+  "expected": "0.7"
+ },
+ {
+  "name": "fmt sum 26 0.7",
+  "body": "{\"a\":[0.7]}",
+  "rules": "a.*+",
+  "expected": "0.7"
+ },
+ {
+  "name": "fmt avg 26 0.7",
+  "body": "{\"a\":[0.7,0.7]}",
+  "rules": "a.*avg",
+  "expected": "0.7"
+ },
+ {
+  "name": "fmt filter 26 0.7",
+  "body": "{\"s\":[{\"v\":0.7,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 26 0.7",
+  "body": "{\"a\":[\"0.7\"]}",
+  "rules": "a.*+",
+  "expected": "0.7"
+ },
+ {
+  "name": "fmt direct 27 1.1",
+  "body": "{\"v\":1.1}",
+  "rules": "v",
+  "expected": "1.1"
+ },
+ {
+  "name": "fmt sum 27 1.1",
+  "body": "{\"a\":[1.1]}",
+  "rules": "a.*+",
+  "expected": "1.1"
+ },
+ {
+  "name": "fmt avg 27 1.1",
+  "body": "{\"a\":[1.1,1.1]}",
+  "rules": "a.*avg",
+  "expected": "1.1"
+ },
+ {
+  "name": "fmt filter 27 1.1",
+  "body": "{\"s\":[{\"v\":1.1,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 27 1.1",
+  "body": "{\"a\":[\"1.1\"]}",
+  "rules": "a.*+",
+  "expected": "1.1"
+ },
+ {
+  "name": "fmt direct 28 2.675",
+  "body": "{\"v\":2.675}",
+  "rules": "v",
+  "expected": "2.675"
+ },
+ {
+  "name": "fmt sum 28 2.675",
+  "body": "{\"a\":[2.675]}",
+  "rules": "a.*+",
+  "expected": "2.675"
+ },
+ {
+  "name": "fmt avg 28 2.675",
+  "body": "{\"a\":[2.675,2.675]}",
+  "rules": "a.*avg",
+  "expected": "2.675"
+ },
+ {
+  "name": "fmt filter 28 2.675",
+  "body": "{\"s\":[{\"v\":2.675,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 28 2.675",
+  "body": "{\"a\":[\"2.675\"]}",
+  "rules": "a.*+",
+  "expected": "2.675"
+ },
+ {
+  "name": "fmt direct 29 1.005",
+  "body": "{\"v\":1.005}",
+  "rules": "v",
+  "expected": "1.005"
+ },
+ {
+  "name": "fmt sum 29 1.005",
+  "body": "{\"a\":[1.005]}",
+  "rules": "a.*+",
+  "expected": "1.005"
+ },
+ {
+  "name": "fmt avg 29 1.005",
+  "body": "{\"a\":[1.005,1.005]}",
+  "rules": "a.*avg",
+  "expected": "1.005"
+ },
+ {
+  "name": "fmt filter 29 1.005",
+  "body": "{\"s\":[{\"v\":1.005,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 29 1.005",
+  "body": "{\"a\":[\"1.005\"]}",
+  "rules": "a.*+",
+  "expected": "1.005"
+ },
+ {
+  "name": "fmt direct 30 99.99",
+  "body": "{\"v\":99.99}",
+  "rules": "v",
+  "expected": "99.99"
+ },
+ {
+  "name": "fmt sum 30 99.99",
+  "body": "{\"a\":[99.99]}",
+  "rules": "a.*+",
+  "expected": "99.99"
+ },
+ {
+  "name": "fmt avg 30 99.99",
+  "body": "{\"a\":[99.99,99.99]}",
+  "rules": "a.*avg",
+  "expected": "99.99"
+ },
+ {
+  "name": "fmt filter 30 99.99",
+  "body": "{\"s\":[{\"v\":99.99,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 30 99.99",
+  "body": "{\"a\":[\"99.99\"]}",
+  "rules": "a.*+",
+  "expected": "99.99"
+ },
+ {
+  "name": "fmt direct 31 0.000123",
+  "body": "{\"v\":0.000123}",
+  "rules": "v",
+  "expected": "0.000123"
+ },
+ {
+  "name": "fmt sum 31 0.000123",
+  "body": "{\"a\":[0.000123]}",
+  "rules": "a.*+",
+  "expected": "0.000123"
+ },
+ {
+  "name": "fmt avg 31 0.000123",
+  "body": "{\"a\":[0.000123,0.000123]}",
+  "rules": "a.*avg",
+  "expected": "0.000123"
+ },
+ {
+  "name": "fmt filter 31 0.000123",
+  "body": "{\"s\":[{\"v\":0.000123,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 31 0.000123",
+  "body": "{\"a\":[\"0.000123\"]}",
+  "rules": "a.*+",
+  "expected": "0.000123"
+ },
+ {
+  "name": "fmt direct 32 12345678.9",
+  "body": "{\"v\":12345678.9}",
+  "rules": "v",
+  "expected": "12345678.9"
+ },
+ {
+  "name": "fmt sum 32 12345678.9",
+  "body": "{\"a\":[12345678.9]}",
+  "rules": "a.*+",
+  "expected": "12345678.9"
+ },
+ {
+  "name": "fmt avg 32 12345678.9",
+  "body": "{\"a\":[12345678.9,12345678.9]}",
+  "rules": "a.*avg",
+  "expected": "12345678.9"
+ },
+ {
+  "name": "fmt filter 32 12345678.9",
+  "body": "{\"s\":[{\"v\":12345678.9,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 32 12345678.9",
+  "body": "{\"a\":[\"12345678.9\"]}",
+  "rules": "a.*+",
+  "expected": "12345678.9"
+ },
+ {
+  "name": "fmt direct 33 1e15",
+  "body": "{\"v\":1e15}",
+  "rules": "v",
+  "expected": "1000000000000000"
+ },
+ {
+  "name": "fmt sum 33 1e15",
+  "body": "{\"a\":[1e15]}",
+  "rules": "a.*+",
+  "expected": "1000000000000000"
+ },
+ {
+  "name": "fmt avg 33 1e15",
+  "body": "{\"a\":[1e15,1e15]}",
+  "rules": "a.*avg",
+  "expected": "1000000000000000"
+ },
+ {
+  "name": "fmt filter 33 1e15",
+  "body": "{\"s\":[{\"v\":1e15,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=1000000000000000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 33 1e15",
+  "body": "{\"a\":[\"1e15\"]}",
+  "rules": "a.*+",
+  "expected": "1000000000000000"
+ },
+ {
+  "name": "fmt direct 34 1e16",
+  "body": "{\"v\":1e16}",
+  "rules": "v",
+  "expected": "10000000000000000"
+ },
+ {
+  "name": "fmt sum 34 1e16",
+  "body": "{\"a\":[1e16]}",
+  "rules": "a.*+",
+  "expected": "10000000000000000"
+ },
+ {
+  "name": "fmt avg 34 1e16",
+  "body": "{\"a\":[1e16,1e16]}",
+  "rules": "a.*avg",
+  "expected": "10000000000000000"
+ },
+ {
+  "name": "fmt filter 34 1e16",
+  "body": "{\"s\":[{\"v\":1e16,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=10000000000000000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 34 1e16",
+  "body": "{\"a\":[\"1e16\"]}",
+  "rules": "a.*+",
+  "expected": "10000000000000000"
+ },
+ {
+  "name": "fmt direct 35 1e17",
+  "body": "{\"v\":1e17}",
+  "rules": "v",
+  "expected": "100000000000000000"
+ },
+ {
+  "name": "fmt sum 35 1e17",
+  "body": "{\"a\":[1e17]}",
+  "rules": "a.*+",
+  "expected": "100000000000000000"
+ },
+ {
+  "name": "fmt avg 35 1e17",
+  "body": "{\"a\":[1e17,1e17]}",
+  "rules": "a.*avg",
+  "expected": "100000000000000000"
+ },
+ {
+  "name": "fmt filter 35 1e17",
+  "body": "{\"s\":[{\"v\":1e17,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=100000000000000000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 35 1e17",
+  "body": "{\"a\":[\"1e17\"]}",
+  "rules": "a.*+",
+  "expected": "100000000000000000"
+ },
+ {
+  "name": "fmt direct 36 123456789012.345",
+  "body": "{\"v\":123456789012.345}",
+  "rules": "v",
+  "expected": "123456789012.345"
+ },
+ {
+  "name": "fmt sum 36 123456789012.345",
+  "body": "{\"a\":[123456789012.345]}",
+  "rules": "a.*+",
+  "expected": "123456789012.345"
+ },
+ {
+  "name": "fmt avg 36 123456789012.345",
+  "body": "{\"a\":[123456789012.345,123456789012.345]}",
+  "rules": "a.*avg",
+  "expected": "123456789012.345"
+ },
+ {
+  "name": "fmt filter 36 123456789012.345",
+  "body": "{\"s\":[{\"v\":123456789012.345,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 36 123456789012.345",
+  "body": "{\"a\":[\"123456789012.345\"]}",
+  "rules": "a.*+",
+  "expected": "123456789012.345"
+ },
+ {
+  "name": "fmt direct 37 -987654321.123456",
+  "body": "{\"v\":-987654321.123456}",
+  "rules": "v",
+  "expected": "-987654321.123456"
+ },
+ {
+  "name": "fmt sum 37 -987654321.123456",
+  "body": "{\"a\":[-987654321.123456]}",
+  "rules": "a.*+",
+  "expected": "-987654321.123456"
+ },
+ {
+  "name": "fmt avg 37 -987654321.123456",
+  "body": "{\"a\":[-987654321.123456,-987654321.123456]}",
+  "rules": "a.*avg",
+  "expected": "-987654321.123456"
+ },
+ {
+  "name": "fmt filter 37 -987654321.123456",
+  "body": "{\"s\":[{\"v\":-987654321.123456,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 37 -987654321.123456",
+  "body": "{\"a\":[\"-987654321.123456\"]}",
+  "rules": "a.*+",
+  "expected": "-987654321.123456"
+ },
+ {
+  "name": "fmt direct 38 3.0e0",
+  "body": "{\"v\":3.0e0}",
+  "rules": "v",
+  "expected": "3"
+ },
+ {
+  "name": "fmt sum 38 3.0e0",
+  "body": "{\"a\":[3.0e0]}",
+  "rules": "a.*+",
+  "expected": "3"
+ },
+ {
+  "name": "fmt avg 38 3.0e0",
+  "body": "{\"a\":[3.0e0,3.0e0]}",
+  "rules": "a.*avg",
+  "expected": "3"
+ },
+ {
+  "name": "fmt filter 38 3.0e0",
+  "body": "{\"s\":[{\"v\":3.0e0,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=3].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 38 3.0e0",
+  "body": "{\"a\":[\"3.0e0\"]}",
+  "rules": "a.*+",
+  "expected": "3"
+ },
+ {
+  "name": "fmt direct 39 6.02214076e23",
+  "body": "{\"v\":6.02214076e23}",
+  "rules": "v",
+  "expected": "6.02214076e+23"
+ },
+ {
+  "name": "fmt sum 39 6.02214076e23",
+  "body": "{\"a\":[6.02214076e23]}",
+  "rules": "a.*+",
+  "expected": "6.02214076e+23"
+ },
+ {
+  "name": "fmt avg 39 6.02214076e23",
+  "body": "{\"a\":[6.02214076e23,6.02214076e23]}",
+  "rules": "a.*avg",
+  "expected": "6.02214076e+23"
+ },
+ {
+  "name": "fmt filter 39 6.02214076e23",
+  "body": "{\"s\":[{\"v\":6.02214076e23,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 39 6.02214076e23",
+  "body": "{\"a\":[\"6.02214076e23\"]}",
+  "rules": "a.*+",
+  "expected": "6.02214076e+23"
+ },
+ {
+  "name": "fmt direct 40 1.602176634e-19",
+  "body": "{\"v\":1.602176634e-19}",
+  "rules": "v",
+  "expected": "1.602176634e-19"
+ },
+ {
+  "name": "fmt sum 40 1.602176634e-19",
+  "body": "{\"a\":[1.602176634e-19]}",
+  "rules": "a.*+",
+  "expected": "1.602176634e-19"
+ },
+ {
+  "name": "fmt avg 40 1.602176634e-19",
+  "body": "{\"a\":[1.602176634e-19,1.602176634e-19]}",
+  "rules": "a.*avg",
+  "expected": "1.602176634e-19"
+ },
+ {
+  "name": "fmt filter 40 1.602176634e-19",
+  "body": "{\"s\":[{\"v\":1.602176634e-19,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 40 1.602176634e-19",
+  "body": "{\"a\":[\"1.602176634e-19\"]}",
+  "rules": "a.*+",
+  "expected": "1.602176634e-19"
+ },
+ {
+  "name": "fmt direct 41 -1.5e300",
+  "body": "{\"v\":-1.5e300}",
+  "rules": "v",
+  "expected": "-1.5e+300"
+ },
+ {
+  "name": "fmt sum 41 -1.5e300",
+  "body": "{\"a\":[-1.5e300]}",
+  "rules": "a.*+",
+  "expected": "-1.5e+300"
+ },
+ {
+  "name": "fmt avg 41 -1.5e300",
+  "body": "{\"a\":[-1.5e300,-1.5e300]}",
+  "rules": "a.*avg",
+  "expected": "-1.5e+300"
+ },
+ {
+  "name": "fmt filter 41 -1.5e300",
+  "body": "{\"s\":[{\"v\":-1.5e300,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 41 -1.5e300",
+  "body": "{\"a\":[\"-1.5e300\"]}",
+  "rules": "a.*+",
+  "expected": "-1.5e+300"
+ },
+ {
+  "name": "fmt direct 42 0.1000000000000000055511151231257827",
+  "body": "{\"v\":0.1000000000000000055511151231257827}",
+  "rules": "v",
+  "expected": "0.1"
+ },
+ {
+  "name": "fmt sum 42 0.1000000000000000055511151231257827",
+  "body": "{\"a\":[0.1000000000000000055511151231257827]}",
+  "rules": "a.*+",
+  "expected": "0.1"
+ },
+ {
+  "name": "fmt avg 42 0.1000000000000000055511151231257827",
+  "body": "{\"a\":[0.1000000000000000055511151231257827,0.1000000000000000055511151231257827]}",
+  "rules": "a.*avg",
+  "expected": "0.1"
+ },
+ {
+  "name": "fmt filter 42 0.1000000000000000055511151231257827",
+  "body": "{\"s\":[{\"v\":0.1000000000000000055511151231257827,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 42 0.1000000000000000055511151231257827",
+  "body": "{\"a\":[\"0.1000000000000000055511151231257827\"]}",
+  "rules": "a.*+",
+  "expected": "0.1"
+ },
+ {
+  "name": "fmt direct 43 1.23456789012345678901234567890",
+  "body": "{\"v\":1.23456789012345678901234567890}",
+  "rules": "v",
+  "expected": "1.2345678901234567"
+ },
+ {
+  "name": "fmt sum 43 1.23456789012345678901234567890",
+  "body": "{\"a\":[1.23456789012345678901234567890]}",
+  "rules": "a.*+",
+  "expected": "1.2345678901234567"
+ },
+ {
+  "name": "fmt avg 43 1.23456789012345678901234567890",
+  "body": "{\"a\":[1.23456789012345678901234567890,1.23456789012345678901234567890]}",
+  "rules": "a.*avg",
+  "expected": "1.2345678901234567"
+ },
+ {
+  "name": "fmt filter 43 1.23456789012345678901234567890",
+  "body": "{\"s\":[{\"v\":1.23456789012345678901234567890,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 43 1.23456789012345678901234567890",
+  "body": "{\"a\":[\"1.23456789012345678901234567890\"]}",
+  "rules": "a.*+",
+  "expected": "1.2345678901234567"
+ },
+ {
+  "name": "fmt direct 44 -123456789012345678901234567890",
+  "body": "{\"v\":-123456789012345678901234567890}",
+  "rules": "v",
+  "expected": "-1.2345678901234568e+29"
+ },
+ {
+  "name": "fmt sum 44 -123456789012345678901234567890",
+  "body": "{\"a\":[-123456789012345678901234567890]}",
+  "rules": "a.*+",
+  "expected": "-1.2345678901234568e+29"
+ },
+ {
+  "name": "fmt avg 44 -123456789012345678901234567890",
+  "body": "{\"a\":[-123456789012345678901234567890,-123456789012345678901234567890]}",
+  "rules": "a.*avg",
+  "expected": "-1.2345678901234568e+29"
+ },
+ {
+  "name": "fmt filter 44 -123456789012345678901234567890",
+  "body": "{\"s\":[{\"v\":-123456789012345678901234567890,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 44 -123456789012345678901234567890",
+  "body": "{\"a\":[\"-123456789012345678901234567890\"]}",
+  "rules": "a.*+",
+  "expected": "-1.2345678901234568e+29"
+ },
+ {
+  "name": "fmt direct 45 18446744073709551615",
+  "body": "{\"v\":18446744073709551615}",
+  "rules": "v",
+  "expected": "18446744073709552000"
+ },
+ {
+  "name": "fmt sum 45 18446744073709551615",
+  "body": "{\"a\":[18446744073709551615]}",
+  "rules": "a.*+",
+  "expected": "18446744073709552000"
+ },
+ {
+  "name": "fmt avg 45 18446744073709551615",
+  "body": "{\"a\":[18446744073709551615,18446744073709551615]}",
+  "rules": "a.*avg",
+  "expected": "18446744073709552000"
+ },
+ {
+  "name": "fmt filter 45 18446744073709551615",
+  "body": "{\"s\":[{\"v\":18446744073709551615,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=18446744073709552000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 45 18446744073709551615",
+  "body": "{\"a\":[\"18446744073709551615\"]}",
+  "rules": "a.*+",
+  "expected": "18446744073709552000"
+ },
+ {
+  "name": "fmt direct 46 9223372036854775807",
+  "body": "{\"v\":9223372036854775807}",
+  "rules": "v",
+  "expected": "9223372036854776000"
+ },
+ {
+  "name": "fmt sum 46 9223372036854775807",
+  "body": "{\"a\":[9223372036854775807]}",
+  "rules": "a.*+",
+  "expected": "9223372036854776000"
+ },
+ {
+  "name": "fmt avg 46 9223372036854775807",
+  "body": "{\"a\":[9223372036854775807,9223372036854775807]}",
+  "rules": "a.*avg",
+  "expected": "9223372036854776000"
+ },
+ {
+  "name": "fmt filter 46 9223372036854775807",
+  "body": "{\"s\":[{\"v\":9223372036854775807,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=9223372036854776000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 46 9223372036854775807",
+  "body": "{\"a\":[\"9223372036854775807\"]}",
+  "rules": "a.*+",
+  "expected": "9223372036854776000"
+ },
+ {
+  "name": "fmt direct 47 9223372036854775808",
+  "body": "{\"v\":9223372036854775808}",
+  "rules": "v",
+  "expected": "9223372036854776000"
+ },
+ {
+  "name": "fmt sum 47 9223372036854775808",
+  "body": "{\"a\":[9223372036854775808]}",
+  "rules": "a.*+",
+  "expected": "9223372036854776000"
+ },
+ {
+  "name": "fmt avg 47 9223372036854775808",
+  "body": "{\"a\":[9223372036854775808,9223372036854775808]}",
+  "rules": "a.*avg",
+  "expected": "9223372036854776000"
+ },
+ {
+  "name": "fmt filter 47 9223372036854775808",
+  "body": "{\"s\":[{\"v\":9223372036854775808,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=9223372036854776000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 47 9223372036854775808",
+  "body": "{\"a\":[\"9223372036854775808\"]}",
+  "rules": "a.*+",
+  "expected": "9223372036854776000"
+ },
+ {
+  "name": "fmt direct 48 -9223372036854775809",
+  "body": "{\"v\":-9223372036854775809}",
+  "rules": "v",
+  "expected": "-9223372036854776000"
+ },
+ {
+  "name": "fmt sum 48 -9223372036854775809",
+  "body": "{\"a\":[-9223372036854775809]}",
+  "rules": "a.*+",
+  "expected": "-9223372036854776000"
+ },
+ {
+  "name": "fmt avg 48 -9223372036854775809",
+  "body": "{\"a\":[-9223372036854775809,-9223372036854775809]}",
+  "rules": "a.*avg",
+  "expected": "-9223372036854776000"
+ },
+ {
+  "name": "fmt filter 48 -9223372036854775809",
+  "body": "{\"s\":[{\"v\":-9223372036854775809,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=-9223372036854776000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 48 -9223372036854775809",
+  "body": "{\"a\":[\"-9223372036854775809\"]}",
+  "rules": "a.*+",
+  "expected": "-9223372036854776000"
+ },
+ {
+  "name": "fmt direct 49 3.14159265358979323846",
+  "body": "{\"v\":3.14159265358979323846}",
+  "rules": "v",
+  "expected": "3.141592653589793"
+ },
+ {
+  "name": "fmt sum 49 3.14159265358979323846",
+  "body": "{\"a\":[3.14159265358979323846]}",
+  "rules": "a.*+",
+  "expected": "3.141592653589793"
+ },
+ {
+  "name": "fmt avg 49 3.14159265358979323846",
+  "body": "{\"a\":[3.14159265358979323846,3.14159265358979323846]}",
+  "rules": "a.*avg",
+  "expected": "3.141592653589793"
+ },
+ {
+  "name": "fmt filter 49 3.14159265358979323846",
+  "body": "{\"s\":[{\"v\":3.14159265358979323846,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 49 3.14159265358979323846",
+  "body": "{\"a\":[\"3.14159265358979323846\"]}",
+  "rules": "a.*+",
+  "expected": "3.141592653589793"
+ },
+ {
+  "name": "fmt direct 50 2.718281828459045235360287",
+  "body": "{\"v\":2.718281828459045235360287}",
+  "rules": "v",
+  "expected": "2.718281828459045"
+ },
+ {
+  "name": "fmt sum 50 2.718281828459045235360287",
+  "body": "{\"a\":[2.718281828459045235360287]}",
+  "rules": "a.*+",
+  "expected": "2.718281828459045"
+ },
+ {
+  "name": "fmt avg 50 2.718281828459045235360287",
+  "body": "{\"a\":[2.718281828459045235360287,2.718281828459045235360287]}",
+  "rules": "a.*avg",
+  "expected": "2.718281828459045"
+ },
+ {
+  "name": "fmt filter 50 2.718281828459045235360287",
+  "body": "{\"s\":[{\"v\":2.718281828459045235360287,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 50 2.718281828459045235360287",
+  "body": "{\"a\":[\"2.718281828459045235360287\"]}",
+  "rules": "a.*+",
+  "expected": "2.718281828459045"
+ },
+ {
+  "name": "fmt direct 51 0.30000000000000004",
+  "body": "{\"v\":0.30000000000000004}",
+  "rules": "v",
+  "expected": "0.30000000000000004"
+ },
+ {
+  "name": "fmt sum 51 0.30000000000000004",
+  "body": "{\"a\":[0.30000000000000004]}",
+  "rules": "a.*+",
+  "expected": "0.30000000000000004"
+ },
+ {
+  "name": "fmt avg 51 0.30000000000000004",
+  "body": "{\"a\":[0.30000000000000004,0.30000000000000004]}",
+  "rules": "a.*avg",
+  "expected": "0.30000000000000004"
+ },
+ {
+  "name": "fmt filter 51 0.30000000000000004",
+  "body": "{\"s\":[{\"v\":0.30000000000000004,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 51 0.30000000000000004",
+  "body": "{\"a\":[\"0.30000000000000004\"]}",
+  "rules": "a.*+",
+  "expected": "0.30000000000000004"
+ },
+ {
+  "name": "fmt direct 52 1.0000000000000002",
+  "body": "{\"v\":1.0000000000000002}",
+  "rules": "v",
+  "expected": "1.0000000000000002"
+ },
+ {
+  "name": "fmt sum 52 1.0000000000000002",
+  "body": "{\"a\":[1.0000000000000002]}",
+  "rules": "a.*+",
+  "expected": "1.0000000000000002"
+ },
+ {
+  "name": "fmt avg 52 1.0000000000000002",
+  "body": "{\"a\":[1.0000000000000002,1.0000000000000002]}",
+  "rules": "a.*avg",
+  "expected": "1.0000000000000002"
+ },
+ {
+  "name": "fmt filter 52 1.0000000000000002",
+  "body": "{\"s\":[{\"v\":1.0000000000000002,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 52 1.0000000000000002",
+  "body": "{\"a\":[\"1.0000000000000002\"]}",
+  "rules": "a.*+",
+  "expected": "1.0000000000000002"
+ },
+ {
+  "name": "fmt direct 53 99999999999999999999",
+  "body": "{\"v\":99999999999999999999}",
+  "rules": "v",
+  "expected": "100000000000000000000"
+ },
+ {
+  "name": "fmt sum 53 99999999999999999999",
+  "body": "{\"a\":[99999999999999999999]}",
+  "rules": "a.*+",
+  "expected": "100000000000000000000"
+ },
+ {
+  "name": "fmt avg 53 99999999999999999999",
+  "body": "{\"a\":[99999999999999999999,99999999999999999999]}",
+  "rules": "a.*avg",
+  "expected": "100000000000000000000"
+ },
+ {
+  "name": "fmt filter 53 99999999999999999999",
+  "body": "{\"s\":[{\"v\":99999999999999999999,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=100000000000000000000].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 53 99999999999999999999",
+  "body": "{\"a\":[\"99999999999999999999\"]}",
+  "rules": "a.*+",
+  "expected": "100000000000000000000"
+ },
+ {
+  "name": "fmt direct 54 100000000000000000000000",
+  "body": "{\"v\":100000000000000000000000}",
+  "rules": "v",
+  "expected": "1e+23"
+ },
+ {
+  "name": "fmt sum 54 100000000000000000000000",
+  "body": "{\"a\":[100000000000000000000000]}",
+  "rules": "a.*+",
+  "expected": "1e+23"
+ },
+ {
+  "name": "fmt avg 54 100000000000000000000000",
+  "body": "{\"a\":[100000000000000000000000,100000000000000000000000]}",
+  "rules": "a.*avg",
+  "expected": "1e+23"
+ },
+ {
+  "name": "fmt filter 54 100000000000000000000000",
+  "body": "{\"s\":[{\"v\":100000000000000000000000,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=1e+23].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 54 100000000000000000000000",
+  "body": "{\"a\":[\"100000000000000000000000\"]}",
+  "rules": "a.*+",
+  "expected": "1e+23"
+ },
+ {
+  "name": "fmt direct 55 1.5e-10",
+  "body": "{\"v\":1.5e-10}",
+  "rules": "v",
+  "expected": "1.5e-10"
+ },
+ {
+  "name": "fmt sum 55 1.5e-10",
+  "body": "{\"a\":[1.5e-10]}",
+  "rules": "a.*+",
+  "expected": "1.5e-10"
+ },
+ {
+  "name": "fmt avg 55 1.5e-10",
+  "body": "{\"a\":[1.5e-10,1.5e-10]}",
+  "rules": "a.*avg",
+  "expected": "1.5e-10"
+ },
+ {
+  "name": "fmt filter 55 1.5e-10",
+  "body": "{\"s\":[{\"v\":1.5e-10,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=x].*count",
+  "expected": "[\n\n]"
+ },
+ {
+  "name": "fmt string sum 55 1.5e-10",
+  "body": "{\"a\":[\"1.5e-10\"]}",
+  "rules": "a.*+",
+  "expected": "1.5e-10"
+ },
+ {
+  "name": "fmt direct 56 123456.000000000000001",
+  "body": "{\"v\":123456.000000000000001}",
+  "rules": "v",
+  "expected": "123456"
+ },
+ {
+  "name": "fmt sum 56 123456.000000000000001",
+  "body": "{\"a\":[123456.000000000000001]}",
+  "rules": "a.*+",
+  "expected": "123456"
+ },
+ {
+  "name": "fmt avg 56 123456.000000000000001",
+  "body": "{\"a\":[123456.000000000000001,123456.000000000000001]}",
+  "rules": "a.*avg",
+  "expected": "123456"
+ },
+ {
+  "name": "fmt filter 56 123456.000000000000001",
+  "body": "{\"s\":[{\"v\":123456.000000000000001,\"n\":\"hit\"}]}",
+  "rules": "s.*[v=123456].*count",
+  "expected": "1"
+ },
+ {
+  "name": "fmt string sum 56 123456.000000000000001",
+  "body": "{\"a\":[\"123456.000000000000001\"]}",
+  "rules": "a.*+",
+  "expected": "123456"
+ },
+ {
+  "name": "fmt sum mixed",
+  "body": "{\"a\":[0.1,0.2,0.3]}",
+  "rules": "a.*+",
+  "expected": "0.6000000000000001"
+ },
+ {
+  "name": "fmt avg thirds",
+  "body": "{\"a\":[1,1,2]}",
+  "rules": "a.*avg",
+  "expected": "1.3333333333333333"
+ },
+ {
+  "name": "fmt min negative tiny",
+  "body": "{\"a\":[-1e-9,5]}",
+  "rules": "a.*min",
+  "expected": "-1e-9"
+ },
+ {
+  "name": "fmt sum cancels",
+  "body": "{\"a\":[10000000000000000,-10000000000000000,0.5]}",
+  "rules": "a.*+",
+  "expected": "0.5"
+ },
+ {
+  "name": "deep 40 levels",
+  "body": "{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":{\"k\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",
+  "rules": "k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k",
+  "expected": "1"
+ }
+]

@@ -3,8 +3,9 @@ import SwiftyJSON
 
 /// Dot-path language for structured documents (JSON and FeedFormats projections).
 ///
-/// Segments are separated by `.`. Quote a segment with `"..."` when the key contains
-/// `.`, spaces, `*`, `[`, `]`, `"`, or looks like an index / operator.
+/// Segments are separated by `.`. Quote a segment with `"..."` when the key contains `.`.
+/// Quotes only keep the segment whole: a quoted `"*count"` is still an operator and a quoted
+/// `"0"` still indexes an array, exactly as on the server (`json.ts`).
 ///
 /// Operators: `*+`, `*avg`, `*min`, `*max`, `*first`, `*last`, `*count`, `*[field<op>value]`.
 public enum DocumentPath {
@@ -148,13 +149,65 @@ public enum DocumentPath {
                 continue
             }
 
-            if rule.first?.isNumber == true, let index = Int(rule) {
+            // A digit segment on an object is a key ("2026"), not an index.
+            if rule.first?.isNumber == true, result.type != .dictionary, let index = Int(rule) {
                 result = result[index]
             } else {
                 result = result[rule]
             }
         }
-        return String(describing: result)
+        return stringify(result)
+    }
+
+    /// Numbers print like JavaScript `Number#toString` so the server preview matches the widget.
+    private static func stringify(_ json: JSON) -> String {
+        json.type == .number ? numberString(doubleOf(json)) : String(describing: json)
+    }
+
+    /// NSDecimalNumber (long literals) rounds badly in doubleValue; strtod of its exact text matches JSON.parse.
+    private static func doubleOf(_ json: JSON) -> Double {
+        if let decimal = json.object as? NSDecimalNumber, let value = Double(decimal.stringValue) {
+            return value
+        }
+        return json.doubleValue
+    }
+
+    /// Strict decimal literal, same grammar as the server (no `+`, `inf`, `nan`, hex).
+    private static func strictDouble(_ text: String) -> Double? {
+        guard text.range(of: #"^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"#, options: .regularExpression) != nil,
+              let value = Double(text), value.isFinite else { return nil }
+        return value
+    }
+
+    /// ECMAScript Number::toString layout over Swift's shortest round-trip digits.
+    static func numberString(_ value: Double) -> String {
+        guard value.isFinite else { return "null" }
+        if value == 0 { return "0" }
+        let text = abs(value).description
+        let parts = text.split(separator: "e", maxSplits: 1)
+        let exponent = parts.count == 2 ? Int(parts[1]) ?? 0 : 0
+        let mantissa = parts[0].split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        var digits = String(mantissa[0]) + (mantissa.count == 2 ? String(mantissa[1]) : "")
+        var point = mantissa[0].count + exponent
+        while digits.first == "0" {
+            digits.removeFirst()
+            point -= 1
+        }
+        while digits.last == "0" { digits.removeLast() }
+        let count = digits.count
+        let body: String
+        if count <= point, point <= 21 {
+            body = digits + String(repeating: "0", count: point - count)
+        } else if point > 0, point <= 21 {
+            body = String(digits.prefix(point)) + "." + String(digits.dropFirst(point))
+        } else if point > -6, point <= 0 {
+            body = "0." + String(repeating: "0", count: -point) + digits
+        } else {
+            let power = point - 1
+            let head = count == 1 ? digits : String(digits.prefix(1)) + "." + String(digits.dropFirst())
+            body = head + "e" + (power < 0 ? "-" : "+") + String(abs(power))
+        }
+        return value < 0 ? "-" + body : body
     }
 
     // MARK: - Aggregate
@@ -171,14 +224,12 @@ public enum DocumentPath {
                 startIndex: fromIndex,
                 current: element
             )
-            return Double(valueStr)
+            return strictDouble(valueStr)
         }
     }
 
     private static func formatNumber(_ value: Double) -> String {
-        value.truncatingRemainder(dividingBy: 1) == 0
-            ? String(Int(value))
-            : String(value)
+        value.isFinite ? numberString(value) : "0"
     }
 
     private static func applyAggregate(
@@ -211,7 +262,7 @@ public enum DocumentPath {
         fromIndex: Int
     ) -> String {
         guard let array = json.array, !array.isEmpty else {
-            return String(describing: json)
+            return stringify(json)
         }
 
         switch selector {
@@ -254,22 +305,24 @@ public enum DocumentPath {
         guard let array = json.array else { return json }
         let filtered = array.filter { element in
             let fieldValue = element[filter.field]
+            let text = fieldValue.type == .number ? numberString(doubleOf(fieldValue)) : fieldValue.stringValue
+            let lhsNumber = fieldValue.type == .number ? doubleOf(fieldValue) : fieldValue.double
             switch filter.op {
             case .equal:
-                return fieldValue.stringValue == filter.value
+                return text == filter.value
             case .notEqual:
-                return fieldValue.stringValue != filter.value
+                return text != filter.value
             case .greaterThan:
-                guard let lhs = fieldValue.double, let rhs = Double(filter.value) else { return false }
+                guard let lhs = lhsNumber, let rhs = strictDouble(filter.value) else { return false }
                 return lhs > rhs
             case .lessThan:
-                guard let lhs = fieldValue.double, let rhs = Double(filter.value) else { return false }
+                guard let lhs = lhsNumber, let rhs = strictDouble(filter.value) else { return false }
                 return lhs < rhs
             case .greaterOrEqual:
-                guard let lhs = fieldValue.double, let rhs = Double(filter.value) else { return false }
+                guard let lhs = lhsNumber, let rhs = strictDouble(filter.value) else { return false }
                 return lhs >= rhs
             case .lessOrEqual:
-                guard let lhs = fieldValue.double, let rhs = Double(filter.value) else { return false }
+                guard let lhs = lhsNumber, let rhs = strictDouble(filter.value) else { return false }
                 return lhs <= rhs
             }
         }
