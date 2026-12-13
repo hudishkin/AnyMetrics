@@ -312,6 +312,88 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer session-token")
     }
 
+    func testRegisterPushDeviceSendsOptionalBearerAndLocale() async throws {
+        transport.responses = [.success((200, apiJSON(#"{"registered":true,"userId":"6f1e5c3a-1b7d-4e2a-9c0d-8a4b2f6e1d30"}"#)))]
+
+        let device = try await client.registerPushDevice(
+            BuilderAPI.PushDeviceRequest(token: "aabbccdd", platform: .ios, locale: "ru-RU", sandbox: true)
+        )
+
+        XCTAssertTrue(device.registered)
+        XCTAssertEqual(device.userId, apiUserID)
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(request.httpMethod, "PUT")
+        XCTAssertEqual(request.url?.path, "/v1/push/devices")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer session-token")
+        let body = apiObject(request.httpBody)
+        XCTAssertEqual(body["token"] as? String, "aabbccdd")
+        XCTAssertEqual(body["platform"] as? String, "ios")
+        XCTAssertEqual(body["locale"] as? String, "ru-RU")
+        XCTAssertEqual(body["sandbox"] as? Bool, true)
+    }
+
+    func testRegisterPushDeviceOmitsAuthorizationWhenGuest() async throws {
+        client.token = nil
+        transport.responses = [.success((200, apiJSON(#"{"registered":true,"userId":null}"#)))]
+
+        let device = try await client.registerPushDevice(
+            BuilderAPI.PushDeviceRequest(token: "aabbccdd", sandbox: false)
+        )
+
+        XCTAssertTrue(device.registered)
+        XCTAssertNil(device.userId)
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        let body = apiObject(request.httpBody)
+        XCTAssertEqual(body["token"] as? String, "aabbccdd")
+        XCTAssertEqual(body["platform"] as? String, "ios")
+        XCTAssertEqual(body["sandbox"] as? Bool, false)
+    }
+
+    func testDeletePushDeviceSendsTokenBody() async throws {
+        transport.responses = [.success((204, Data()))]
+
+        try await client.deletePushDevice(BuilderAPI.PushTokenRequest(token: "aabbccdd"))
+
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(request.url?.path, "/v1/push/devices")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer session-token")
+        let body = apiObject(request.httpBody)
+        XCTAssertEqual(body["token"] as? String, "aabbccdd")
+    }
+
+    func testPushPayloadDecodesJobAndAccountKinds() throws {
+        let jobInfo: [AnyHashable: Any] = [
+            "aps": ["alert": ["title": "Ready", "body": "Metric found"], "sound": "default"],
+            "kind": "metric_found",
+            "jobId": "80d9fc21-3e2d-41b6-93ec-0d5474cb0758",
+            "status": "completed"
+        ]
+        let job = try XCTUnwrap(PushNotificationService.decodePayload(jobInfo))
+        XCTAssertEqual(job.kind, .metricFound)
+        XCTAssertEqual(job.jobId, apiJobID)
+        XCTAssertEqual(job.status, .completed)
+
+        let balanceInfo: [AnyHashable: Any] = [
+            "aps": ["alert": ["title": "Credits", "body": "Topped up"]],
+            "kind": "balance_topped_up",
+            "balance": 12,
+            "credited": 5
+        ]
+        let balance = try XCTUnwrap(PushNotificationService.decodePayload(balanceInfo))
+        XCTAssertEqual(balance.kind, .balanceToppedUp)
+        XCTAssertEqual(balance.balance, 12)
+        XCTAssertEqual(balance.credited, 5)
+
+        let futureInfo: [AnyHashable: Any] = [
+            "aps": ["alert": ["title": "New", "body": "Something else"]],
+            "kind": "future_event"
+        ]
+        let future = try XCTUnwrap(PushNotificationService.decodePayload(futureInfo))
+        XCTAssertEqual(future.kind, .unknown)
+    }
+
     func testSimulationGenerateSendsTestModeAndKeepsTheFlagOnTheJob() async throws {
         let queued = #"{"jobId":"80d9fc21-3e2d-41b6-93ec-0d5474cb0758","status":"queued"}"#
         let waiting = """

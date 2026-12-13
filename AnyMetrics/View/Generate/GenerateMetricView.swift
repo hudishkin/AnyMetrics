@@ -372,7 +372,7 @@ struct GenerateMetricView: View {
         }
     }
 
-    /// Last successful `/v1/me`. Zero is stale until that call is repeated: an admin credit does not push itself to the app.
+    /// Last successful `/v1/me`. Zero is stale until that call is repeated; a `balance_topped_up` push refreshes it.
     private var outOfCredits: Bool {
         guard let account = session.account else { return false }
         return account.balance <= 0

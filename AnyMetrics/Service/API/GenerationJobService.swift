@@ -144,6 +144,43 @@ final class GenerationJobService: ObservableObject {
         }
     }
 
+    /// Fetches one job after a push wake-up and continues polling when it is still live.
+    func wake(jobID: UUID) async {
+        alignServer()
+        guard hasSession(), let server = loadedServerID else { return }
+        do {
+            let job = try await networking.job(jobID)
+            if record(jobID: jobID) == nil {
+                upsert(
+                    GenerationJobRecord(
+                        idempotencyKey: job.jobId.uuidString.lowercased(),
+                        prompt: job.prompt,
+                        locale: "",
+                        sourceURL: nil,
+                        sourceMetric: nil,
+                        jobId: job.jobId,
+                        status: job.status,
+                        startedAt: job.createdAt,
+                        createdAt: job.createdAt,
+                        job: job,
+                        failure: job.status == .failed ? job.error?.message : nil,
+                        simulation: job.simulation ?? false
+                    ),
+                    serverID: server
+                )
+            } else {
+                apply(job, serverID: server)
+            }
+            if let updated = record(jobID: jobID), updated.isPolling {
+                beginPolling(jobID, serverID: server)
+            }
+        } catch {
+            if let existing = record(jobID: jobID), existing.isPolling {
+                beginPolling(jobID, serverID: server)
+            }
+        }
+    }
+
     /// Pulls the account job list from the server and merges it into the local store.
     /// A `jobId` on the list means a credit was already spent for that attempt.
     @discardableResult

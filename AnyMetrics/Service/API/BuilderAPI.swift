@@ -193,6 +193,53 @@ enum BuilderAPI {
         var subscription: Subscription?
     }
 
+    struct PushDeviceRequest: Encodable, Equatable {
+        var token: String
+        var platform: Platform? = .ios
+        var locale: String? = nil
+        /// `true` for development/sandbox APNs; `false` for TestFlight and App Store.
+        var sandbox: Bool
+
+        enum Platform: String, Encodable, Equatable {
+            case ios
+        }
+    }
+
+    struct PushTokenRequest: Encodable, Equatable {
+        var token: String
+    }
+
+    struct PushDevice: Decodable, Equatable {
+        var registered: Bool
+        var userId: UUID?
+    }
+
+    /// APNs alert body. Not an HTTP response — delivered in the notification `userInfo`.
+    struct PushPayload: Decodable, Equatable {
+        enum Kind: String, Decodable, Equatable {
+            case metricFound = "metric_found"
+            case metricError = "metric_error"
+            case metricQuestion = "metric_question"
+            case balanceToppedUp = "balance_topped_up"
+            case subscriptionUpdated = "subscription_updated"
+            /// Server added a kind this build does not know yet.
+            case unknown
+
+            init(from decoder: Decoder) throws {
+                let raw = try decoder.singleValueContainer().decode(String.self)
+                self = Kind(rawValue: raw) ?? .unknown
+            }
+        }
+
+        var kind: Kind
+        var jobId: UUID?
+        var status: JobStatus?
+        var code: String?
+        var balance: Int?
+        var credited: Int?
+        var pro: Bool?
+    }
+
     struct GenerateRequest: Encodable, Equatable {
         var prompt: String
         var locale: String? = nil

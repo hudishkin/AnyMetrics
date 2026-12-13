@@ -61,6 +61,38 @@ struct APIClient {
         )
     }
 
+    /// Registers an APNs device token. Auth is optional: with a bearer the token is linked to the account.
+    func registerPushDevice(_ body: BuilderAPI.PushDeviceRequest) async throws -> BuilderAPI.PushDevice {
+        var headers: [String: String] = [:]
+        if let token, !token.isEmpty {
+            headers["Authorization"] = "Bearer \(token)"
+        }
+        return try await submit(
+            method: "PUT",
+            path: "/v1/push/devices",
+            body: body,
+            headers: headers,
+            authenticated: false,
+            success: [200]
+        )
+    }
+
+    /// Removes an APNs device token. Auth is optional; a bad bearer is still 401 and removes nothing.
+    func deletePushDevice(_ body: BuilderAPI.PushTokenRequest) async throws {
+        var headers: [String: String] = [:]
+        if let token, !token.isEmpty {
+            headers["Authorization"] = "Bearer \(token)"
+        }
+        try await send(
+            method: "DELETE",
+            path: "/v1/push/devices",
+            body: try Self.encode(body),
+            headers: headers,
+            authenticated: false,
+            success: [204]
+        )
+    }
+
     func verifyAppleTransaction(_ body: BuilderAPI.AppleTransaction) async throws -> BuilderAPI.AppleTransactionResult {
         try await submit(
             method: "POST",
@@ -210,11 +242,29 @@ extension APIClient {
         authenticated: Bool,
         success: Set<Int>
     ) async throws {
-        let (data, response) = try await perform(
+        try await send(
             method: method,
             path: path,
             body: nil,
             headers: [:],
+            authenticated: authenticated,
+            success: success
+        )
+    }
+
+    private func send(
+        method: String,
+        path: String,
+        body: Data?,
+        headers: [String: String],
+        authenticated: Bool,
+        success: Set<Int>
+    ) async throws {
+        let (data, response) = try await perform(
+            method: method,
+            path: path,
+            body: body,
+            headers: headers,
             authenticated: authenticated
         )
         guard success.contains(response.statusCode) else {

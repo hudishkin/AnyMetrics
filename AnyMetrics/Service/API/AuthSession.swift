@@ -259,6 +259,8 @@ final class AuthSession: ObservableObject {
             isSignedIn = true
             isReady = true
             AnalyticsEvents.syncMonetization(session.account)
+            // Re-register so a guest APNs token is linked to this account.
+            Task { await PushNotificationService.shared.syncWithServer() }
             return session.account
         } catch let error as BuilderAPI.ClientError where error.isUnauthorized {
             throw error

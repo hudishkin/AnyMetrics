@@ -223,6 +223,12 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             refreshWidgetPresence()
         }
+        .onReceive(PushNotificationService.shared.$pendingJobID) { jobID in
+            guard jobID != nil else { return }
+            if sheetType == nil {
+                sheetType = .addMetrics
+            }
+        }
 
     }
 

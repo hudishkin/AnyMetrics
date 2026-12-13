@@ -26,7 +26,22 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 #else
         Analytics.setAnalyticsCollectionEnabled(true)
 #endif
+        PushNotificationService.shared.start()
         return true
+    }
+
+    func application(
+        _ application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+    ) {
+        PushNotificationService.shared.didRegister(deviceToken: deviceToken)
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        PushNotificationService.shared.didFailToRegister(error: error)
     }
 
 }

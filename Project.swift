@@ -1,6 +1,6 @@
 import ProjectDescription
 
-let version = Environment.marketingVersion.getString(default: "4.1.0")
+let version = Environment.marketingVersion.getString(default: "4.2.0")
 let buildNumber = Environment.buildNumber.getString(default: "1")
 let bundleId = "app.anymetrics.AnyMetrics"
 let teamId = Environment.teamId.getString(default: "")
@@ -33,6 +33,9 @@ let appInfoPlist: [String: Plist.Value] = [
     ]),
     "UIApplicationSupportsIndirectInputEvents": .boolean(true),
     "UILaunchScreen": .dictionary([:]),
+    "UIBackgroundModes": .array([
+        .string("remote-notification")
+    ]),
     "UISupportedInterfaceOrientations": .array([
         .string("UIInterfaceOrientationPortrait"),
         .string("UIInterfaceOrientationLandscapeLeft"),
