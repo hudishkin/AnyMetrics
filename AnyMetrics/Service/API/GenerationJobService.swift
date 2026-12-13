@@ -144,6 +144,24 @@ final class GenerationJobService: ObservableObject {
         }
     }
 
+    /// Cancels live polls and in-flight submits. Tests call this from tearDown so a gated transport is not left waiting.
+    func stopAllWork() {
+        for poll in polls.values {
+            poll.task.cancel()
+        }
+        polls.removeAll()
+        pollGeneration.removeAll()
+        backoff.removeAll()
+        for task in submissions.values {
+            task.cancel()
+        }
+        submissions.removeAll()
+        for task in answers.values {
+            task.cancel()
+        }
+        answers.removeAll()
+    }
+
     /// Fetches one job after a push wake-up and continues polling when it is still live.
     func wake(jobID: UUID) async {
         alignServer()

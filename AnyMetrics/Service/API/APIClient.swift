@@ -225,7 +225,6 @@ extension APIClient {
             query: query,
             authenticated: authenticated
         )
-        debugPrint(String(data: data, encoding: .utf8))
         guard success.contains(response.statusCode) else {
             throw BuilderAPI.ClientError.status(response.statusCode, Self.failure(from: data))
         }

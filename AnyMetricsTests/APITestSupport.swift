@@ -2,13 +2,40 @@ import Foundation
 import XCTest
 @testable import AnyMetrics
 
-final class ScriptedTransport {
-    var requests: [URLRequest] = []
-    var responses: [Result<(Int, Data), Error>] = []
+final class ScriptedTransport: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [URLRequest] = []
+    private var queued: [Result<(Int, Data), Error>] = []
+
+    var requests: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
+    }
+
+    var responses: [Result<(Int, Data), Error>] {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return queued
+        }
+        set {
+            lock.lock()
+            queued = newValue
+            lock.unlock()
+        }
+    }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        requests.append(request)
-        let next = responses.removeFirst()
+        let next: Result<(Int, Data), Error> = {
+            lock.lock()
+            defer { lock.unlock() }
+            recorded.append(request)
+            guard !queued.isEmpty else {
+                return .failure(URLError(.badServerResponse))
+            }
+            return queued.removeFirst()
+        }()
         let (status, data) = try next.get()
         guard let response = HTTPURLResponse(
             url: request.url!,
