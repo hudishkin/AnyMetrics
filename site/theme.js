@@ -16,7 +16,11 @@
   function apply(theme) {
     root.dataset.theme = theme;
     if (button) button.setAttribute("aria-checked", theme === "dark" ? "true" : "false");
-    if (meta) meta.setAttribute("content", getComputedStyle(document.body).backgroundColor);
+    if (meta) {
+      var home = getComputedStyle(root).getPropertyValue("--home-bg").trim();
+      var fallback = getComputedStyle(document.body).backgroundColor;
+      meta.setAttribute("content", document.body.classList.contains("home") && home ? home : fallback);
+    }
   }
 
   apply(stored() || (system.matches ? "light" : "dark"));

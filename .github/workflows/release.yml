@@ -148,7 +148,33 @@ jobs:
             -scheme AnyMetrics \
             -configuration Release \
             -destination generic/platform=iOS \
-            -archivePath "$RUNNER_TEMP/AnyMetrics.xcarchive"
+            -archivePath "$RUNNER_TEMP/AnyMetrics.xcarchive" \
+            DEBUG_INFORMATION_FORMAT=dwarf-with-dsym
+
+      - name: Upload dSYMs to Firebase Crashlytics
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/AnyMetrics.xcarchive"
+          DSYMS="$ARCHIVE/dSYMs"
+          PLIST="AnyMetrics/GoogleService-Info.plist"
+          UPLOAD="Tuist/.build/checkouts/firebase-ios-sdk/Crashlytics/upload-symbols"
+          if [ ! -x "$UPLOAD" ]; then
+            UPLOAD=$(find "$HOME/Library/Developer/Xcode/DerivedData" \
+              -path '*/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/upload-symbols' \
+              -type f -print -quit 2>/dev/null || true)
+          fi
+          if [ -z "${UPLOAD:-}" ] || [ ! -x "$UPLOAD" ]; then
+            echo "::error::Firebase upload-symbols not found (run tuist install / generate first)"
+            exit 1
+          fi
+          if [ ! -d "$DSYMS" ] || [ -z "$(find "$DSYMS" -name '*.dSYM' -print -quit)" ]; then
+            echo "::error::No dSYMs in $DSYMS"
+            find "$ARCHIVE" -maxdepth 3 -type d -print || true
+            exit 1
+          fi
+          echo "Using $UPLOAD"
+          find "$DSYMS" -name '*.dSYM' -print
+          "$UPLOAD" -gsp "$PLIST" -p ios "$DSYMS"
 
       - name: Upload to App Store Connect
         env:

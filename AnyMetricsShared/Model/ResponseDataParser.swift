@@ -70,7 +70,7 @@ final class MetricResponseParser {
         // Auto-detect feed/csv when the recipe still says json but body is not JSON.
         if let data,
            let kind = FeedFormats.detect(data: data, contentType: contentType, url: url),
-           (try? JSON(data: data)) == nil {
+           (try? JSON(data: data, options: .fragmentsAllowed)) == nil {
             return try parseStructuredFeed(data, declared: typeMetric(for: kind))
         }
         return try parseJSONData(data)
@@ -116,10 +116,11 @@ final class MetricResponseParser {
         rules: String?,
         formatter: MetricFormatter?) -> String? {
         guard let data = data else { return "" }
-        if let json = try? JSON(data: data), let rules = rules {
+        // Bare scalars (`870000`, `"ok"`) parse like the server's JSON.parse.
+        if let json = try? JSON(data: data, options: .fragmentsAllowed), let rules = rules {
             return json.parseValue(by: rules, formatter: formatter)
         }
-        return String(data: data, encoding: .utf8)!
+        return String(decoding: data, as: UTF8.self)
     }
 
     private func valueFromHTML(
@@ -128,8 +129,7 @@ final class MetricResponseParser {
         formatter: MetricFormatter?) -> String? {
         guard
             let data = data,
-            let html = String(data: data, encoding: .utf8),
-            let document = try? SwiftSoup.parse(html)
+            let document = try? SwiftSoup.parse(String(decoding: data, as: UTF8.self))
         else { return nil }
         return document.parseValue(by: rules, formatter: formatter)
     }

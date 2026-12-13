@@ -49,6 +49,59 @@ final class DocumentPathTests: XCTestCase {
         XCTAssertEqual(DocumentPath.resolve("rows.0.\"foo.bar\"", in: json), "nested")
     }
 
+    /// Same file as tests/fixtures/document-path-parity.json in AnyMetricsAPI; keep both copies identical.
+    func testParityWithServer() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/document-path-parity.json")
+        let cases = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: String]])
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let body = Data(item["body"]!.utf8)
+            let actual = (try? JSON(data: body, options: .fragmentsAllowed))?.parseValue(by: item["rules"]!)
+                ?? String(decoding: body, as: UTF8.self)
+            XCTAssertEqual(actual, item["expected"], item["name"]!)
+        }
+    }
+
+    /// Same file as tests/fixtures/response-parser-parity.json on the server; keep both copies identical.
+    func testResponseParserParityWithServer() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/response-parser-parity.json")
+        let cases = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let name = item["name"] as! String
+            let type = TypeMetric(rawValue: item["type"] as! String)!
+            let formatter = MetricValueFormatter(
+                format: MetricFormatterType(rawValue: item["format"] as? String ?? "none") ?? .none,
+                length: item["length"] as? Int,
+                fraction: item["fraction"] as? Int
+            )
+            let rules = ParseRules(
+                parseRules: item["parseRules"] as? String,
+                type: ParseRules.RuleType(rawValue: item["ruleType"] as? String ?? "none") ?? .none,
+                value: item["ruleValue"] as? String,
+                caseSensitive: item["caseSensitive"] as? Bool ?? false
+            )
+            let parser = MetricResponseParser(type: type, formatter: formatter, rules: rules)
+            let actual: String
+            switch try? parser.parse(Data((item["body"] as! String).utf8)) {
+            case .value(let value): actual = "V:\(value)"
+            case .status(let status): actual = "S:\(status)"
+            case .image, nil: actual = "FAILED"
+            }
+            XCTAssertEqual(actual, item["expected"] as? String, name)
+        }
+    }
+
+    func testDigitKeyOnObject() {
+        let json = JSON(["data": ["2026": ["total_deaths": ["16"]]]])
+        XCTAssertEqual(DocumentPath.resolve("data.2026.total_deaths.0", in: json), "16")
+        XCTAssertEqual(DocumentPath.resolve("data.\"2026\".total_deaths.0", in: json), "16")
+    }
+
     func testQuotedKeyWithEscapedQuote() {
         let json = JSON(["say \"hi\"": "ok"])
         XCTAssertEqual(DocumentPath.resolve("\"say \"\"hi\"\"\"", in: json), "ok")
