@@ -1,5 +1,6 @@
 #if DEBUG
 import SwiftUI
+import UIKit
 
 struct DevMenuView: View {
 
@@ -8,6 +9,9 @@ struct DevMenuView: View {
 
     @Environment(\.dismiss)
     private var dismiss
+
+    @ObservedObject
+    private var push = PushNotificationService.shared
 
     @State
     private var showWidgetInstructions = false
@@ -21,6 +25,10 @@ struct DevMenuView: View {
     private var customURLIsInvalid = false
     @State
     private var simulation = DevSettings.simulateGeneration
+    @State
+    private var pushBusy = false
+    @State
+    private var pushStatus: String?
 
     var body: some View {
         NavigationView {
@@ -71,6 +79,48 @@ struct DevMenuView: View {
                     Text(AnyMetricsStrings.DevMenu.simulationFooter)
                 }
 
+                Section(AnyMetricsStrings.DevMenu.push) {
+                    Button {
+                        copyPushToken()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(AnyMetricsStrings.DevMenu.pushToken)
+                            Text(pushTokenLabel)
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .disabled(push.deviceToken == nil)
+
+                    LabeledContent(AnyMetricsStrings.DevMenu.pushSandbox) {
+                        Text(
+                            PushNotificationService.apnsSandbox
+                                ? AnyMetricsStrings.DevMenu.pushSandboxYes
+                                : AnyMetricsStrings.DevMenu.pushSandboxNo
+                        )
+                        .foregroundColor(.secondary)
+                    }
+
+                    Button(AnyMetricsStrings.DevMenu.pushRequestToken) {
+                        push.requestSystemToken()
+                        pushStatus = nil
+                    }
+
+                    Button(AnyMetricsStrings.DevMenu.pushResend) {
+                        Task { await resendPush() }
+                    }
+                    .disabled(pushBusy || push.deviceToken == nil)
+
+                    if pushBusy {
+                        ProgressView()
+                    } else if let pushStatus {
+                        Text(pushStatus)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
                 Button(AnyMetricsStrings.DevMenu.showOnboarding) {
                     dismiss()
                     onShowOnboarding()
@@ -108,6 +158,33 @@ struct DevMenuView: View {
         }
     }
 
+    private var pushTokenLabel: String {
+        push.deviceToken ?? AnyMetricsStrings.DevMenu.pushTokenMissing
+    }
+
+    private func copyPushToken() {
+        guard let token = push.deviceToken, !token.isEmpty else { return }
+        UIPasteboard.general.string = token
+        pushStatus = AnyMetricsStrings.DevMenu.pushCopied
+    }
+
+    private func resendPush() async {
+        pushBusy = true
+        pushStatus = nil
+        let result = await push.syncWithServer()
+        pushBusy = false
+        switch result {
+        case .registered(let userId):
+            pushStatus = userId == nil
+                ? AnyMetricsStrings.DevMenu.pushStatusGuest
+                : AnyMetricsStrings.DevMenu.pushStatusOk
+        case .missingToken:
+            pushStatus = AnyMetricsStrings.DevMenu.pushStatusMissing
+        case .failed(let message):
+            pushStatus = "\(AnyMetricsStrings.DevMenu.pushStatusFailed): \(message)"
+        }
+    }
+
     private func serverTitle(_ server: APIServer) -> String {
         switch server.id {
         case APIServer.local.id:
@@ -137,7 +214,7 @@ struct DevMenuView: View {
     private func select(_ server: APIServer) {
         APIServerStore.shared.selectBuiltIn(server.id)
         syncSelection()
-        Task { await AuthSession.shared.restore() }
+        Task { await restoreAndRegisterPush() }
     }
 
     private func applyCustomURL() {
@@ -146,7 +223,13 @@ struct DevMenuView: View {
             return
         }
         syncSelection()
-        Task { await AuthSession.shared.restore() }
+        Task { await restoreAndRegisterPush() }
+    }
+
+    /// Each server keeps its own device rows, so the token is registered again after a switch.
+    private func restoreAndRegisterPush() async {
+        await AuthSession.shared.restore()
+        await push.syncWithServer()
     }
 
     private func syncSelection() {

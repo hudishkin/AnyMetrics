@@ -553,6 +553,19 @@
 "dev-menu.server-invalid" = "Enter an http or https URL";
 "dev-menu.simulation" = "Simulation";
 "dev-menu.simulation-footer" = "The next search is a simulation: no model call and no credit charge.";
+"dev-menu.push" = "APNs";
+"dev-menu.push-token" = "Device token";
+"dev-menu.push-token-missing" = "No token yet";
+"dev-menu.push-sandbox" = "Sandbox";
+"dev-menu.push-sandbox-yes" = "Yes (development)";
+"dev-menu.push-sandbox-no" = "No (production)";
+"dev-menu.push-resend" = "Resend registration";
+"dev-menu.push-request-token" = "Request system token";
+"dev-menu.push-copied" = "Token copied";
+"dev-menu.push-status-ok" = "Registered";
+"dev-menu.push-status-guest" = "Registered as guest";
+"dev-menu.push-status-missing" = "No device token to send";
+"dev-menu.push-status-failed" = "Registration failed";
 
 // MARK: - Generate
 

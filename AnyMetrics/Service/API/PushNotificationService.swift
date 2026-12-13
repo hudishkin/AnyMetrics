@@ -19,18 +19,22 @@ final class PushNotificationService: NSObject, ObservableObject {
     private let transport: (URLRequest) async throws -> (Data, HTTPURLResponse)
     private let servers: APIServerStore
     private let tokens: SessionTokenStoring
+    /// Clears AuthSession after a rejected bearer so the UI matches a guest push registration.
+    private let invalidateSession: @MainActor (_ serverID: String) -> Void
     private var started = false
 
     init(
         defaults: UserDefaults = .standard,
         servers: APIServerStore = .shared,
         tokens: SessionTokenStoring = KeychainSessionStore(),
-        transport: @escaping (URLRequest) async throws -> (Data, HTTPURLResponse) = APIClient.urlSession
+        transport: @escaping (URLRequest) async throws -> (Data, HTTPURLResponse) = APIClient.urlSession,
+        invalidateSession: @escaping @MainActor (_ serverID: String) -> Void = { AuthSession.shared.dropSession(serverID: $0) }
     ) {
         self.defaults = defaults
         self.servers = servers
         self.tokens = tokens
         self.transport = transport
+        self.invalidateSession = invalidateSession
         super.init()
         if let stored = defaults.string(forKey: Self.tokenKey), !stored.isEmpty {
             deviceToken = stored
@@ -45,8 +49,8 @@ final class PushNotificationService: NSObject, ObservableObject {
         Task {
             let center = UNUserNotificationCenter.current()
             _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+            // `didRegister` and the launch task after `restore()` send the token.
             UIApplication.shared.registerForRemoteNotifications()
-            await syncWithServer()
         }
     }
 
@@ -64,27 +68,76 @@ final class PushNotificationService: NSObject, ObservableObject {
         #endif
     }
 
+    enum SyncResult: Equatable {
+        case registered(userId: UUID?)
+        case missingToken
+        case failed(String)
+    }
+
+    /// Asks the system for a fresh APNs device token.
+    func requestSystemToken() {
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
     /// Sends the stored token to the API. With a session the device is linked to the account.
-    func syncWithServer() async {
-        guard let deviceToken, !deviceToken.isEmpty else { return }
+    ///
+    /// Auth rules (OpenAPI):
+    /// - signed in → `Authorization: Bearer` so the device is linked to the account;
+    /// - no session → omit the header (guest device);
+    /// - present but dead bearer → HTTP 401: drop the session, omit the header, register as guest.
+    @discardableResult
+    func syncWithServer() async -> SyncResult {
+        guard let deviceToken, !deviceToken.isEmpty else { return .missingToken }
         let body = BuilderAPI.PushDeviceRequest(
             token: deviceToken,
             platform: .ios,
             locale: Locale.preferredLanguages.first,
             sandbox: Self.apnsSandbox
         )
-        var client = makeClient()
+        let server = servers.current
+        let bearer = tokens.load(serverID: server.id)?.token
+
+        if let bearer, !bearer.isEmpty {
+            do {
+                let device = try await client(for: server, bearer: bearer).registerPushDevice(body)
+                return .registered(userId: device.userId)
+            } catch let error as BuilderAPI.ClientError {
+                guard case .status(401, _) = error else {
+                    return .failed(ErrorMessageFormatter.message(for: error))
+                }
+                // Dead bearer must not stick around while the device registers as a guest.
+                invalidateSession(server.id)
+            } catch {
+                #if DEBUG
+                print("Push device register failed: \(error)")
+                #endif
+                return .failed(ErrorMessageFormatter.message(for: error))
+            }
+        }
+
         do {
-            _ = try await client.registerPushDevice(body)
-        } catch let error as BuilderAPI.ClientError where error.isUnauthorized {
-            // A stale bearer must not block guest job pushes.
-            client.token = nil
-            _ = try? await client.registerPushDevice(body)
+            let device = try await client(for: server, bearer: nil).registerPushDevice(body)
+            return .registered(userId: device.userId)
         } catch {
             #if DEBUG
             print("Push device register failed: \(error)")
             #endif
+            return .failed(ErrorMessageFormatter.message(for: error))
         }
+    }
+
+    /// Unlinks this device from the account after logout or account deletion, then keeps it as a guest.
+    /// A guest `PUT` alone does not remove an existing account link on the server.
+    func unlinkFromAccount() async {
+        guard let deviceToken, !deviceToken.isEmpty else { return }
+        let server = servers.current
+        try? await client(for: server, bearer: nil)
+            .deletePushDevice(BuilderAPI.PushTokenRequest(token: deviceToken))
+        await syncWithServer()
+    }
+
+    private func client(for server: APIServer, bearer: String?) -> APIClient {
+        APIClient(baseURL: server.baseURL, token: bearer, transport: transport)
     }
 
     /// Opens the generate screen for this job when Gallery is ready.
@@ -101,6 +154,10 @@ final class PushNotificationService: NSObject, ObservableObject {
     /// Handles a delivered APNs payload. `openUI` is true when the user tapped the notification.
     func handle(userInfo: [AnyHashable: Any], openUI: Bool) async {
         guard let payload = Self.decodePayload(userInfo) else { return }
+        // A tap can launch the app before the launch task restored the session.
+        if !AuthSession.shared.isReady {
+            await AuthSession.shared.restore()
+        }
         switch payload.kind {
         case .metricFound, .metricError, .metricQuestion:
             if let jobID = payload.jobId {
@@ -114,15 +171,6 @@ final class PushNotificationService: NSObject, ObservableObject {
         case .unknown:
             break
         }
-    }
-
-    private func makeClient() -> APIClient {
-        let server = servers.current
-        return APIClient(
-            baseURL: server.baseURL,
-            token: tokens.load(serverID: server.id)?.token,
-            transport: transport
-        )
     }
 
     nonisolated static func decodePayload(_ userInfo: [AnyHashable: Any]) -> BuilderAPI.PushPayload? {

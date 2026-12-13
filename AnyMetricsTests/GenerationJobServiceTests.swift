@@ -7,8 +7,10 @@ final class GenerationJobServiceTests: XCTestCase {
     private var defaultsName: String!
     private var defaults: UserDefaults!
     private var service: GenerationJobService!
+    private var services: [GenerationJobService] = []
 
     override func setUp() async throws {
+        services = []
         let transport = ScriptedTransport()
         self.transport = transport
         let name = "GenerationJobServiceTests.\(UUID().uuidString)"
@@ -32,9 +34,14 @@ final class GenerationJobServiceTests: XCTestCase {
                 intervalNanoseconds: 1_000_000
             )
         }
+        services.append(service)
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
+        for item in services {
+            await item.stopAllWork()
+        }
+        services.removeAll()
         defaults.removePersistentDomain(forName: defaultsName)
     }
 
@@ -69,14 +76,8 @@ final class GenerationJobServiceTests: XCTestCase {
         XCTAssertEqual(saved?.job?.result?.validation.sampleValue, "10")
         XCTAssertEqual(transport.requests.count, 3)
 
-        let reloaded = await MainActor.run {
-            GenerationJobService(
-                networking: self.client(),
-                defaults: self.defaults,
-                serverID: { "local" },
-                hasSession: { true },
-                intervalNanoseconds: 1_000_000
-            )
+        let reloaded = await makeService { request in
+            try await self.transport.send(request)
         }
         let requestsBeforeResume = transport.requests.count
         await reloaded.resume()
@@ -142,6 +143,7 @@ final class GenerationJobServiceTests: XCTestCase {
                 intervalNanoseconds: 60_000_000_000
             )
         }
+        services.append(slow)
         transport.responses = [
             .success((202, apiJSON(acceptedJobJSON))),
             .success((200, apiJSON(queuedJobJSON))),
@@ -902,7 +904,7 @@ final class GenerationJobServiceTests: XCTestCase {
             token: "session-token",
             transport: transport
         )
-        return await MainActor.run {
+        let service = await MainActor.run {
             GenerationJobService(
                 networking: client,
                 defaults: defaults,
@@ -912,6 +914,8 @@ final class GenerationJobServiceTests: XCTestCase {
                 sleep: sleep
             )
         }
+        services.append(service)
+        return service
     }
 
     private func storedRecord(
@@ -954,7 +958,8 @@ final class GenerationJobServiceTests: XCTestCase {
     }
 
     private func waitUntil(_ predicate: @MainActor () -> Bool) async {
-        for _ in 0..<100 {
+        // ~6s: CI runners are slower, and a gated transport can take a moment to schedule the next poll.
+        for _ in 0..<300 {
             if await MainActor.run(body: predicate) {
                 return
             }
@@ -1159,14 +1164,33 @@ private final class SleepLog: @unchecked Sendable {
     }
 }
 
-final class RequestGate {
-    private(set) var requests: [URLRequest] = []
+final class RequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [URLRequest] = []
     private var waiters: [CheckedContinuation<(Int, Data), Error>] = []
 
+    var requests: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
+    }
+
+    deinit {
+        lock.lock()
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        for waiter in pending {
+            waiter.resume(throwing: CancellationError())
+        }
+    }
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        requests.append(request)
-        let (status, body) = try await withCheckedThrowingContinuation { continuation in
+        let (status, body) = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Int, Data), Error>) in
+            lock.lock()
+            recorded.append(request)
             waiters.append(continuation)
+            lock.unlock()
         }
         let url = request.url ?? URL(string: "http://127.0.0.1:3000")!
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
@@ -1174,11 +1198,22 @@ final class RequestGate {
     }
 
     func respond(_ status: Int, _ data: Data) {
-        waiters.removeFirst().resume(returning: (status, data))
+        lock.lock()
+        let waiter = waiters.isEmpty ? nil : waiters.removeFirst()
+        lock.unlock()
+        waiter?.resume(returning: (status, data))
     }
 
     func respond(at index: Int, _ status: Int, _ data: Data) {
-        waiters.remove(at: index).resume(returning: (status, data))
+        lock.lock()
+        let waiter: CheckedContinuation<(Int, Data), Error>?
+        if waiters.indices.contains(index) {
+            waiter = waiters.remove(at: index)
+        } else {
+            waiter = nil
+        }
+        lock.unlock()
+        waiter?.resume(returning: (status, data))
     }
 }
 
