@@ -553,6 +553,19 @@
 "dev-menu.server-invalid" = "Нужен адрес http или https";
 "dev-menu.simulation" = "Симуляция";
 "dev-menu.simulation-footer" = "Следующий поиск будет симуляцией: без вызова модели и без списания кредита.";
+"dev-menu.push" = "APNs";
+"dev-menu.push-token" = "Токен устройства";
+"dev-menu.push-token-missing" = "Токена ещё нет";
+"dev-menu.push-sandbox" = "Sandbox";
+"dev-menu.push-sandbox-yes" = "Да (development)";
+"dev-menu.push-sandbox-no" = "Нет (production)";
+"dev-menu.push-resend" = "Переотправить регистрацию";
+"dev-menu.push-request-token" = "Запросить системный токен";
+"dev-menu.push-copied" = "Токен скопирован";
+"dev-menu.push-status-ok" = "Зарегистрирован";
+"dev-menu.push-status-guest" = "Зарегистрирован как гость";
+"dev-menu.push-status-missing" = "Нет токена для отправки";
+"dev-menu.push-status-failed" = "Регистрация не удалась";
 
 // MARK: - Generate
 

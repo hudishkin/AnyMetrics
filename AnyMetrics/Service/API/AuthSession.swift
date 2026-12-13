@@ -197,9 +197,11 @@ final class AuthSession: ObservableObject {
             try await makeClient().logOut()
             try tokens.save(nil, serverID: serverID)
             publishCurrent()
+            Task { await PushNotificationService.shared.unlinkFromAccount() }
         } catch let error as BuilderAPI.ClientError where error.isUnauthorized {
             try? tokens.save(nil, serverID: serverID)
             publishCurrent()
+            Task { await PushNotificationService.shared.unlinkFromAccount() }
             throw error
         }
     }
@@ -209,6 +211,14 @@ final class AuthSession: ObservableObject {
         let serverID = servers.current.id
         try await authorized { try await $0.deleteAccount() }
         try tokens.save(nil, serverID: serverID)
+        publishCurrent()
+        Task { await PushNotificationService.shared.unlinkFromAccount() }
+    }
+
+    /// Drops a server's session without calling logout. Used when another call already got HTTP 401.
+    func dropSession(serverID: String) {
+        try? tokens.save(nil, serverID: serverID)
+        guard servers.current.id == serverID else { return }
         publishCurrent()
     }
 
