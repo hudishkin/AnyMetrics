@@ -138,6 +138,10 @@ struct GalleryView: View {
         .onChange(of: searchText, perform: { _ in triggerCatalogSearch() })
         .onChange(of: mainState.state.personalMetrics, perform: { _ in triggerCatalogSearch() })
         .onAppear(perform: onAppearGallery)
+        .onReceive(PushNotificationService.shared.$pendingJobID) { jobID in
+            guard jobID != nil else { return }
+            openPendingPushJobIfNeeded()
+        }
         .background {
             GenerateLiveRouteMonitor(screenOpen: viewState.state.showGenerate) { jobID in
                 generateCoordinator.sync(liveJobID: jobID)
@@ -341,6 +345,13 @@ struct GalleryView: View {
         viewState.trigger(.onAppear(isPicker: isPicker))
         triggerCatalogSearch()
         generateCoordinator.adoptIfNeeded(screenOpen: viewState.state.showGenerate)
+        openPendingPushJobIfNeeded()
+    }
+
+    private func openPendingPushJobIfNeeded() {
+        guard let jobID = PushNotificationService.shared.takePendingJobID() else { return }
+        generateCoordinator.open(jobID: jobID)
+        viewState.trigger(.tapGenerate)
     }
 
     private func triggerCatalogSearch() {

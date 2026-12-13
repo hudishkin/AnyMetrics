@@ -60,6 +60,13 @@ final class GalleryGenerateCoordinator: ObservableObject {
         restoreJobID = jobID
     }
 
+    /// Opens Generate on a specific job (for example after a push tap).
+    func open(jobID: UUID) {
+        resultDismissed = false
+        restoreJobID = jobID
+        adopt(jobID)
+    }
+
     func dismissResult() {
         resultDismissed = true
     }
