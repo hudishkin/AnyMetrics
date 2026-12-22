@@ -507,6 +507,7 @@ public struct WidgetAppearanceRenderer: View {
             // Good / Bad is carried by the fill itself.
             if onStatusGradient { return .white }
             if isStatusMetric {
+                if metric.updated == nil { return metric.refreshFailed ? palette.textErrorColor : palette.textColor }
                 return metric.resultWithError ? palette.textErrorColor : palette.textSuccessColor
             }
             if appearance.background.fill == .system { return Color.primary }
@@ -820,21 +821,25 @@ enum WidgetStatusGradients {
             && metric.resultKind != .image && !hasStatus
 
         if hasStatus {
+            if metric.updated == nil { return autoPalettes[automaticPaletteIndex(for: metric)] }
             return metric.resultWithError ? bad : good
         }
         if showsError { return bad }
-        return autoPalette(for: metric.id)
+        return autoPalettes[automaticPaletteIndex(for: metric)]
     }
 
     /// Same id keeps the same background across launches (FNV-1a over the UUID bytes).
-    private static func autoPalette(for id: UUID) -> Palette {
-        let uuid = id.uuid
+    static func automaticPaletteIndex(for metric: Metric) -> Int {
+        if let index = metric.widgetAppearance?.automaticPaletteIndex, autoPalettes.indices.contains(index) {
+            return index
+        }
+        let uuid = metric.id.uuid
         let bytes: [UInt8] = [
             uuid.0, uuid.1, uuid.2, uuid.3, uuid.4, uuid.5, uuid.6, uuid.7,
             uuid.8, uuid.9, uuid.10, uuid.11, uuid.12, uuid.13, uuid.14, uuid.15
         ]
         let hash = bytes.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
-        return autoPalettes[Int(hash % UInt32(autoPalettes.count))]
+        return Int(hash % UInt32(autoPalettes.count))
     }
 
     /// Gallery gradients whose corners stay dark under the leading title and the bottom row.

@@ -88,6 +88,7 @@
 "metric.analytics.kind.inspiring" = "Вдохновляющие";
 "metric.analytics.kind.negative" = "Негативные";
 "metric.analytics.kind.fact" = "Факты";
+"metric.analytics.unclassified" = "Без категории";
 "metric.analytics.unsorted" = "На этом устройстве фразы не разобрать, поэтому сначала новые.";
 "metric.analytics.ranked" = "Рейтинг фраз";
 "metric.analytics.phrases" = "Фразы";

@@ -279,7 +279,7 @@ struct MainView: View {
                             let wasPresented = isMetricOverlayPresented
                             isMetricOverlayPresented = presented
                             if wasPresented && !presented {
-                                scheduleReviewPromptIfNeeded()
+                                presentQueuedSurfaces()
                             }
                         }
                     )

@@ -286,8 +286,8 @@ public struct NumericAnalyticsStrategy: MetricAnalyticsStrategy {
     public init() {}
 
     public func matches(_ samples: [MetricHistorySample]) -> Bool {
-        let values = MetricAnalyticsSupport.contentValues(samples)
-        return MetricAnalyticsSupport.majority(values) { MetricAnalytics.parseNumber($0) != nil }
+        let content = samples.filter { $0.kind == .content }
+        return MetricAnalyticsSupport.majority(content) { MetricAnalyticsSupport.number(in: $0) != nil }
     }
 
     public func build(

@@ -71,12 +71,11 @@ open class MetricStore {
         }
     }
 
-    public func addMetric(metric: Metric) {
+    public func addMetric(metric: Metric, recordHistory: Bool = true) {
         var localMetrics = metrics
         localMetrics[metric.id] = metric
         metrics = localMetrics
-        // App installs, theme saves, and refreshes all go through here.
-        history.recordIfChanged(metrics[metric.id] ?? metric)
+        if recordHistory { history.recordIfChanged(metrics[metric.id] ?? metric) }
     }
 
     /// Puts the dashboard value into history for metrics that never refreshed after history shipped.
@@ -91,25 +90,22 @@ open class MetricStore {
     @discardableResult
     public func saveRefresh(_ metric: Metric) -> Metric {
         guard let existing = metrics[metric.id] else { return metric }
-        if Self.shouldKeepStored(existing, insteadOf: metric) {
-            // Failed refresh still leaves the old value on screen — keep history in sync.
-            history.seedCurrentValue(existing)
-            return existing
+        guard !Self.shouldKeepStored(existing, insteadOf: metric) else { return existing }
+        if metric.refreshFailed {
+            var refreshed = existing
+            refreshed.markRefreshFailed()
+            addMetric(metric: refreshed, recordHistory: false)
+            return refreshed
         }
-        addMetric(metric: metric)
+        addMetric(metric: metric, recordHistory: metric.updated != existing.updated)
         return metrics[metric.id] ?? metric
     }
 
     public static func shouldKeepStored(_ stored: Metric, insteadOf incoming: Metric) -> Bool {
         guard let storedUpdated = stored.updated else { return false }
-        let incomingUpdated = incoming.updated ?? .distantPast
-        if incoming.refreshFailed && !stored.refreshFailed {
-            return storedUpdated >= incomingUpdated
-        }
-        if !stored.refreshFailed && storedUpdated > incomingUpdated {
-            return true
-        }
-        return false
+        // A failure retains the date of the last success. Only a strictly newer
+        // measurement supersedes the request that just finished.
+        return storedUpdated > (incoming.updated ?? .distantPast)
     }
 
     public func removeMetric(id: UUID) {

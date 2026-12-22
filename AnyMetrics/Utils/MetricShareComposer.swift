@@ -105,12 +105,7 @@ enum MetricShareComposer {
         clock: Date = Date(),
         timezone: TimeZone = .current
     ) -> String {
-        let rawURL = request.url.absoluteString
-            .replacingOccurrences(of: "%7B", with: "{")
-            .replacingOccurrences(of: "%7b", with: "{")
-            .replacingOccurrences(of: "%7D", with: "}")
-            .replacingOccurrences(of: "%7d", with: "}")
-        let url = DynamicURL.resolve(rawURL, timezone: timezone, clock: clock)
+        let url = DynamicURL.resolve(request.url, timezone: timezone, clock: clock).absoluteString
         let method = request.method.trimmingCharacters(in: .whitespacesAndNewlines)
         var lines = ["curl -X \(shellQuoted(method.isEmpty ? "GET" : method.uppercased()))"]
         if includeHeaders {

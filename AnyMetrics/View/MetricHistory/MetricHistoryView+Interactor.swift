@@ -27,7 +27,7 @@ extension MetricHistoryView {
         ) {
             self.history = history
             self.images = images
-            history.seedCurrentValue(metric)
+            history.invalidateCache(for: metric.id)
             let summaries = history.daySummaries(for: metric.id)
             let selectedDay = max(summaries.count - 1, 0)
             let samplesByDay = Self.warmCache(
@@ -74,14 +74,20 @@ extension MetricHistoryView {
                     }
                 }
             case .copySample(let sample):
-                UIPasteboard.general.string = sample.copyText(
+                if let text = sample.copyText(
                     goodLabel: AnyMetricsStrings.Metric.Value.good,
                     badLabel: AnyMetricsStrings.Metric.Value.bad
-                )
+                ) {
+                    UIPasteboard.general.string = text
+                } else if let path = sample.imagePath, let image = images.loadImage(relativePath: path) {
+                    UIPasteboard.general.image = image
+                } else {
+                    UIPasteboard.general.string = AnyMetricsStrings.Metric.Value.error
+                }
             case .clearHistory:
                 Task { @MainActor in
                     guard let metric = await state()?.metric else { return }
-                    history.remove(id: metric.id)
+                    history.clear(id: metric.id)
                     await replaceSummaries(for: metric.id, updater: updater)
                 }
             case .reloadDays:

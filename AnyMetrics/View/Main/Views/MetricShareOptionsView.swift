@@ -32,7 +32,7 @@ struct MetricShareOptionsView: View {
     @State
     private var shareKind: MetricShareKind = .image
     @State
-    private var includeHeaders = true
+    private var includeHeaders = false
     @State
     private var isSharing = false
     @State
@@ -45,7 +45,7 @@ struct MetricShareOptionsView: View {
     private var dismiss
 
     private var canShare: Bool {
-        !isSharing && (shareKind != .curl || metric.request != nil)
+        !isSharing && (shareKind == .image || metric.request != nil)
     }
 
     private var curlCommand: String? {
@@ -58,7 +58,9 @@ struct MetricShareOptionsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Constants.sectionSpacing) {
                     header
-                    kindPicker
+                    if metric.request != nil {
+                        kindPicker
+                    }
                     if shareKind != .curl {
                         cardPreview
                     }
@@ -72,6 +74,20 @@ struct MetricShareOptionsView: View {
             }
             .scrollIndicators(.hidden)
 
+            if shareKind != .image, metric.request != nil {
+                VStack(alignment: .leading, spacing: 12) {
+                    Divider()
+                    headersToggle
+                    MetricRequestNotice(
+                        includesRequest: includeHeaders,
+                        showsBackground: false,
+                        warningText: AnyMetricsStrings.Metric.Share.headersWarning,
+                        safeText: AnyMetricsStrings.Metric.Share.headersSafe
+                    )
+                }
+                .padding(.horizontal, Constants.horizontalPadding)
+                .padding(.bottom, 8)
+            }
             shareButton
                 .padding(.horizontal, Constants.horizontalPadding)
                 .padding(.top, 8)
@@ -159,13 +175,14 @@ struct MetricShareOptionsView: View {
     }
 
     private var cardPreview: some View {
-        MetricShareCardView(metric: metric, qrImage: qrImage)
+        let width = shareKind == .file ? 180.0 : Constants.previewWidth
+        return MetricShareCardView(metric: metric, qrImage: qrImage)
             .environment(\.colorScheme, .light)
             .frame(width: MetricShareComposer.cardSize.width, height: MetricShareComposer.cardSize.height)
-            .scaleEffect(Constants.previewWidth / MetricShareComposer.cardSize.width)
+            .scaleEffect(width / MetricShareComposer.cardSize.width)
             .frame(
-                width: Constants.previewWidth,
-                height: Constants.previewWidth * MetricShareComposer.cardSize.height / MetricShareComposer.cardSize.width
+                width: width,
+                height: width * MetricShareComposer.cardSize.height / MetricShareComposer.cardSize.width
             )
             .clipShape(RoundedRectangle(cornerRadius: Constants.cardCorner, style: .continuous))
             .shadow(color: Color.black.opacity(0.18), radius: 16, y: 8)
@@ -205,19 +222,6 @@ struct MetricShareOptionsView: View {
 
             if shareKind == .curl {
                 curlPreview
-            }
-
-            if shareKind != .image, metric.request != nil {
-                VStack(alignment: .leading, spacing: Constants.sectionSpacing) {
-                    headersToggle
-                    Divider()
-                    MetricRequestNotice(
-                        includesRequest: includeHeaders,
-                        showsBackground: false,
-                        warningText: AnyMetricsStrings.Metric.Share.headersWarning,
-                        safeText: AnyMetricsStrings.Metric.Share.headersSafe
-                    )
-                }
             }
         }
     }
@@ -303,7 +307,7 @@ struct MetricShareOptionsView: View {
     }
 
     private func share() {
-        guard !isSharing else { return }
+        guard canShare else { return }
         isSharing = true
         let metricToShare = metric
         let kind = shareKind

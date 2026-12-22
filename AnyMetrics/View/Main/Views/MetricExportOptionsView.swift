@@ -28,7 +28,7 @@ struct MetricExportOptionsView: View {
     var onCancel: (() -> Void)?
 
     @State
-    private var includeRequest = true
+    private var includeRequest: Bool
     @State
     private var includeWidgetStyle = true
     @State
@@ -39,6 +39,13 @@ struct MetricExportOptionsView: View {
     private var errorMessage: String?
     @Environment(\.dismiss)
     private var dismiss
+
+    init(metric: Metric, onExported: @escaping (URL) -> Void, onCancel: (() -> Void)? = nil) {
+        self.metric = metric
+        self.onExported = onExported
+        self.onCancel = onCancel
+        _includeRequest = State(initialValue: metric.request != nil)
+    }
 
     private var canExport: Bool {
         !isExporting && (includeRequest || includeWidgetStyle)
@@ -77,7 +84,7 @@ struct MetricExportOptionsView: View {
                         .font(Constants.fontRow)
                         .foregroundColor(Constants.textColor)
                 }
-                .disabled(isExporting)
+                .disabled(isExporting || metric.request == nil)
 
                 Toggle(isOn: $includeWidgetStyle) {
                     Text(AnyMetricsStrings.Metric.Export.includeWidgetStyle)
@@ -93,6 +100,8 @@ struct MetricExportOptionsView: View {
             }
 
             MetricRequestNotice(includesRequest: includeRequest)
+                .opacity(includeRequest || includeWidgetStyle ? 1 : 0)
+                .accessibilityHidden(!includeRequest && !includeWidgetStyle)
 
             Button {
                 ImpactHelper.impactButton()

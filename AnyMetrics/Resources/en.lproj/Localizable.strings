@@ -88,6 +88,7 @@
 "metric.analytics.kind.inspiring" = "Inspiring";
 "metric.analytics.kind.negative" = "Negative";
 "metric.analytics.kind.fact" = "Facts";
+"metric.analytics.unclassified" = "Uncategorized";
 "metric.analytics.unsorted" = "These phrases can't be sorted on this device, so the newest come first.";
 "metric.analytics.ranked" = "Ranked phrases";
 "metric.analytics.phrases" = "Phrases";

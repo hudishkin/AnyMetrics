@@ -21,29 +21,30 @@ public enum DynamicURL {
         timezone: TimeZone = .current,
         clock: Date = Date()
     ) -> String {
-        guard raw.contains("{") else { return raw }
+        guard containsDynamicToken(raw) else { return raw }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timezone
         let today = calendar.startOfDay(for: clock)
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today.addingTimeInterval(-86_400)
-
         var result = raw
-        result = result.replacingOccurrences(of: "{today}", with: format(today, pattern: "yyyy-MM-dd", timezone: timezone))
-        result = result.replacingOccurrences(of: "{yesterday}", with: format(yesterday, pattern: "yyyy-MM-dd", timezone: timezone))
-
-        while let range = result.range(of: "{date:") {
-            guard let end = result[range.upperBound...].firstIndex(of: "}") else { break }
-            let patternStart = range.upperBound
-            let pattern = String(result[patternStart..<end])
-            let token = String(result[range.lowerBound...end])
-            let replacement = format(today, pattern: pattern, timezone: timezone)
-            result.replaceSubrange(range.lowerBound...end, with: replacement)
+        // Match only the token itself. Decoding the entire URL would turn encoded
+        // delimiters in unrelated query values into actual separators.
+        for match in tokens.matches(in: raw, range: NSRange(raw.startIndex..., in: raw)).reversed() {
+            guard let range = Range(match.range, in: raw),
+                  let name = Range(match.range(at: 1), in: raw) else { continue }
+            let token = raw[name].removingPercentEncoding ?? String(raw[name])
+            let date = token == "yesterday" ? calendar.date(byAdding: .day, value: -1, to: today) ?? today : today
+            let pattern = token.hasPrefix("date:") ? String(token.dropFirst(5)) : "yyyy-MM-dd"
+            result.replaceSubrange(range, with: format(date, pattern: pattern, timezone: timezone))
         }
         return result
     }
 
+    private static let tokens = try! NSRegularExpression(
+        pattern: #"(?:\{|%7[Bb])(today|yesterday|date(?::|%3[Aa])(?:(?!%7[Dd])[^{}&?#])+)(?:\}|%7[Dd])"#
+    )
+
     public static func containsDynamicToken(_ raw: String) -> Bool {
-        raw.contains("{today}") || raw.contains("{yesterday}") || raw.contains("{date:")
+        tokens.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)) != nil
     }
 
     private static func format(_ date: Date, pattern: String, timezone: TimeZone) -> String {

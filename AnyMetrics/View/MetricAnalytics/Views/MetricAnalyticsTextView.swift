@@ -13,11 +13,10 @@ struct MetricAnalyticsTextView: View {
             ])
 
             if report.classified {
-                ForEach(MetricPhraseKind.allCases, id: \.self) { kind in
-                    let phrases = report.ranked.filter { $0.kind == kind }
-                    if !phrases.isEmpty {
-                        section(MetricAnalyticsStyle.kindTitle(kind), phrases: phrases)
-                    }
+                ForEach(report.groups, id: \.kind) { group in
+                    let title = group.kind.map(MetricAnalyticsStyle.kindTitle)
+                        ?? String(localized: "metric.analytics.unclassified")
+                    section(title, phrases: group.phrases)
                 }
             } else {
                 section(nil, phrases: report.ranked)

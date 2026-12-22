@@ -60,7 +60,7 @@ enum MetricAnalyticsSupport {
         samples.filter { $0.kind == .content }.map(\.value)
     }
 
-    static func majority(_ values: [String], passes: (String) -> Bool) -> Bool {
+    static func majority<Value>(_ values: [Value], passes: (Value) -> Bool) -> Bool {
         guard !values.isEmpty else { return false }
         let matched = values.reduce(0) { $0 + (passes($1) ? 1 : 0) }
         return matched * 2 >= values.count
@@ -68,7 +68,7 @@ enum MetricAnalyticsSupport {
 
     static func number(in sample: MetricHistorySample) -> Double? {
         guard sample.kind == .content else { return nil }
-        return MetricAnalytics.parseNumber(sample.value)
+        return sample.numericValue ?? MetricAnalytics.parseNumber(sample.value)
     }
 
     static func status(in sample: MetricHistorySample) -> MetricDayState? {

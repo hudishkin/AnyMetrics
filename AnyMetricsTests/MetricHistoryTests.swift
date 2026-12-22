@@ -26,6 +26,16 @@ final class MetricHistoryTests: XCTestCase {
         super.tearDown()
     }
 
+    func testNumericSnapshotKeepsMachineAndLocalizedDecimals() throws {
+        var current = metric(id: UUID(), result: "1.234", at: now)
+        XCTAssertEqual(MetricHistoryStore.snapshot(of: current)?.numericValue, 1.234)
+        let formatter = MetricValueFormatter(format: .currency, fraction: 3)
+        current.formatter = formatter
+        current.result = formatter.formatValue("1.234")
+        let number = try XCTUnwrap(MetricHistoryStore.snapshot(of: current)?.numericValue)
+        XCTAssertEqual(number, 1.234, accuracy: 0.000001)
+    }
+
     func testSameValueIsStoredOnce() {
         let id = UUID()
         let first = metric(id: id, result: "10", at: date(day: 25, hour: 9))
@@ -92,7 +102,7 @@ final class MetricHistoryTests: XCTestCase {
         XCTAssertEqual(today?.samples.map(\.value), [MetricHistorySample.statusGood])
     }
 
-    func testSeedCurrentValuePinsStatusToToday() {
+    func testSeedCurrentValuePreservesOriginalMeasurementTime() {
         let id = UUID()
         history.recordIfChanged(
             metric(id: id, type: .checkStatus, resultWithError: false, at: date(day: 20, hour: 8)),
@@ -105,25 +115,24 @@ final class MetricHistoryTests: XCTestCase {
             calendar: calendar
         )
 
-        let today = history.days(for: id, now: now, calendar: calendar).last
-        XCTAssertEqual(today?.samples.map(\.value), [MetricHistorySample.statusGood])
-        XCTAssertEqual(today?.samples.first?.at, now)
+        XCTAssertEqual(samples(for: id).map(\.at), [date(day: 20, hour: 8)])
     }
 
-    func testImageHistoryStoresTheRequestURL() {
+    func testImageHistoryStoresTheRequestURL() throws {
         let id = UUID()
+        let path = try results.save(data: solidPNG(color: .red), metricId: id)
         history.recordIfChanged(
-            metric(id: id, resultKind: .image, url: "https://example.com/a.png", at: date(day: 24, hour: 10)),
+            metric(id: id, resultKind: .image, resultImagePath: path, url: "https://example.com/a.png", at: date(day: 24, hour: 10)),
             now: now,
             calendar: calendar
         )
         history.recordIfChanged(
-            metric(id: id, resultKind: .image, url: "https://example.com/a.png", at: date(day: 25, hour: 10)),
+            metric(id: id, resultKind: .image, resultImagePath: path, url: "https://example.com/a.png", at: date(day: 25, hour: 10)),
             now: now,
             calendar: calendar
         )
         history.recordIfChanged(
-            metric(id: id, resultKind: .image, url: "https://example.com/b.png", at: date(day: 25, hour: 12)),
+            metric(id: id, resultKind: .image, resultImagePath: path, url: "https://example.com/b.png", at: date(day: 25, hour: 12)),
             now: now,
             calendar: calendar
         )
@@ -208,7 +217,7 @@ final class MetricHistoryTests: XCTestCase {
         let liveBytes = try XCTUnwrap(results.loadData(relativePath: livePath))
         XCTAssertNotEqual(liveBytes, firstBytes)
 
-        history.seedCurrentValue(
+        history.recordIfChanged(
             metric(
                 id: id,
                 resultKind: .image,
@@ -333,6 +342,68 @@ final class MetricHistoryTests: XCTestCase {
         XCTAssertEqual(policy.storedDays(for: b), MetricHistoryRetentionStore.unlimitedSentinel)
     }
 
+    func testIndividualOverrideKeepsOtherMetricsGlobalWindowAfterReload() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let policy = MetricHistoryRetentionStore(defaults: defaults)
+        let a = UUID(), b = UUID()
+        policy.save(days: 60, applyToAll: true, metricId: a)
+        let store = MetricHistoryStore(directoryURL: directory, retention: policy)
+        let old = metric(id: b, result: "42", at: date(day: 10, hour: 9))
+        store.recordIfChanged(old, now: now, calendar: calendar)
+        policy.save(days: 30, applyToAll: false, metricId: a)
+        let reopened = MetricHistoryStore(directoryURL: directory, retention: MetricHistoryRetentionStore(defaults: defaults))
+        XCTAssertEqual(reopened.limitDays(for: a), 30)
+        XCTAssertEqual(reopened.limitDays(for: b), 60)
+        let days = reopened.days(for: b, now: now, calendar: calendar)
+        XCTAssertEqual(days.flatMap(\.samples).map(\.value), ["42"])
+    }
+
+    func testClearingHistoryPreservesSettingsAndWaitsForANewMeasurement() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let policy = MetricHistoryRetentionStore(defaults: defaults)
+        let id = UUID()
+        policy.save(days: 30, applyToAll: false, metricId: id)
+        let store = MetricHistoryStore(directoryURL: directory, results: results, retention: policy)
+        let path = try results.save(data: solidPNG(color: .red), metricId: id)
+        var current = metric(id: id, resultKind: .image, resultImagePath: path, url: "https://example.com", at: now)
+        store.recordIfChanged(current, now: now, calendar: calendar)
+        let frozen = try XCTUnwrap(store.days(for: id, now: now, calendar: calendar).last?.samples.first?.imagePath)
+        store.clear(id: id)
+        XCTAssertNil(results.loadData(relativePath: frozen))
+        XCTAssertNotNil(results.loadData(relativePath: path))
+        let reopened = MetricHistoryStore(directoryURL: directory, results: results, retention: policy)
+        reopened.seedCurrentValue(current, now: now, calendar: calendar)
+        XCTAssertEqual(reopened.limitDays(for: id), 30)
+        XCTAssertTrue(reopened.days(for: id, now: now, calendar: calendar).flatMap(\.samples).isEmpty)
+        current.updated = now.addingTimeInterval(1)
+        reopened.recordIfChanged(current, now: now, calendar: calendar)
+        XCTAssertEqual(reopened.days(for: id, now: now, calendar: calendar).last?.samples.first?.at, current.updated)
+        reopened.remove(id: id)
+        XCTAssertEqual(policy.storedDays(for: id), 7)
+    }
+
+    func testNoStatusOrImageBeforeFirstResponse() {
+        let id = UUID()
+        var status = metric(id: id, type: .checkStatus, at: now)
+        status.updated = nil
+        history.recordIfChanged(status, now: now, calendar: calendar)
+        status.markRefreshFailed()
+        history.seedCurrentValue(status, now: now, calendar: calendar)
+        var image = metric(id: id, resultKind: .image, url: "https://example.com", at: now)
+        history.recordIfChanged(image, now: now, calendar: calendar)
+        image.resultImagePath = "missing.png"
+        history.recordIfChanged(image, now: now, calendar: calendar)
+        XCTAssertTrue(samples(for: id).isEmpty)
+        status.apply(parseResult: .status(false))
+        status.updated = now
+        history.recordIfChanged(status, now: now, calendar: calendar)
+        XCTAssertEqual(samples(for: id).map(\.value), [MetricHistorySample.statusBad])
+    }
+
     func testReapplyRetentionPrunesAfterShortening() {
         let suiteName = "AnyMetrics.MetricHistoryTests.reapply.\(UUID().uuidString)"
         let suite = UserDefaults(suiteName: suiteName)!
@@ -423,7 +494,7 @@ final class MetricHistoryTests: XCTestCase {
         XCTAssertEqual(chunk.count, 3)
     }
 
-    func testCopyTextUsesLabelsForStatusAndTheRawValueOtherwise() {
+    func testCopyTextUsesStatusLabelsAndNeverExposesImageURLs() {
         let number = MetricHistorySample(at: now, kind: .content, value: "10")
         let good = MetricHistorySample(at: now, kind: .status, value: MetricHistorySample.statusGood)
         let bad = MetricHistorySample(at: now, kind: .status, value: MetricHistorySample.statusBad)
@@ -432,7 +503,7 @@ final class MetricHistoryTests: XCTestCase {
         XCTAssertEqual(number.copyText(goodLabel: "Good", badLabel: "Bad"), "10")
         XCTAssertEqual(good.copyText(goodLabel: "Good", badLabel: "Bad"), "Good")
         XCTAssertEqual(bad.copyText(goodLabel: "Good", badLabel: "Bad"), "Bad")
-        XCTAssertEqual(image.copyText(goodLabel: "Good", badLabel: "Bad"), "https://example.com/a.png")
+        XCTAssertNil(image.copyText(goodLabel: "Good", badLabel: "Bad"))
     }
 
     func testRequestChangeResetsHistoryAndTitleChangeDoesNot() {
