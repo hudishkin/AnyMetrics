@@ -45,6 +45,8 @@ final class MetricShareComposerTests: XCTestCase {
     func testExportFileCanBeImported() throws {
         var metric = Mocks.metricJson
         metric.author = "tester"
+        metric.request = RequestData(headers: ["X-Test": "fixture"], method: "GET", url: URL(string: "https://example.com")!)
+        metric.updated = Date()
         let fileURL = try MetricItemImportData.writeFile(for: metric, options: .default)
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
@@ -52,9 +54,64 @@ final class MetricShareComposerTests: XCTestCase {
         let imported = try JsonMetricParser().parse(data: data)
 
         XCTAssertEqual(imported.payload?.title, metric.title)
+        XCTAssertEqual(imported.payload?.request, metric.request)
+        XCTAssertNil(imported.payload?.updated)
         XCTAssertEqual(imported.includes?.request, true)
         XCTAssertEqual(imported.includes?.widgetStyle, true)
         XCTAssertTrue(fileURL.lastPathComponent.hasSuffix(".json"))
+    }
+
+    func testStyleOnlyExportContainsNoSourceMetadata() throws {
+        var metric = Mocks.metricJson
+        metric.title = "PrivateTitle"
+        metric.measure = "privateUnits"
+        metric.rules = ParseRules(parseRules: "privatePath", type: .equal, value: "privateToken")
+        metric.author = "privateAuthor"
+        metric.description = "privateDescription"
+        metric.website = URL(string: "https://private.example")
+        metric.updated = Date()
+        let file = try MetricItemImportData.writeFile(
+            for: metric, options: MetricExportOptions(includeRequest: false, includeWidgetStyle: true)
+        )
+        defer { try? FileManager.default.removeItem(at: file) }
+        let data = try Data(contentsOf: file)
+        let exported = try JsonMetricParser().parse(data: data)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let payload = try XCTUnwrap(json["payload"] as? [String: Any])
+        XCTAssertTrue(Set(payload.keys).isSubset(of: ["title", "measure", "type", "widgetDesign", "widgetAppearance"]))
+        XCTAssertNil(exported.author)
+        XCTAssertNil(exported.payload?.rules)
+        XCTAssertNil(exported.payload?.updated)
+        XCTAssertNotEqual(exported.payload?.id, metric.id)
+        XCTAssertEqual(exported.payload?.widgetAppearance, metric.resolvedAppearance)
+        XCTAssertEqual(try WidgetStyleImport.parse(data: data), metric.resolvedAppearance)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).lowercased().contains("private"))
+        XCTAssertFalse(file.lastPathComponent.contains("private"))
+    }
+
+    func testExportRejectsEmptySelectionAndReportsActualContents() throws {
+        var metric = Mocks.metricJson
+        metric.request = nil
+        for request in [true, false] {
+            XCTAssertThrowsError(try MetricItemImportData.exportData(
+                for: metric, options: MetricExportOptions(includeRequest: request, includeWidgetStyle: false)
+            ))
+        }
+        let exported = try MetricItemImportData.exportData(for: metric)
+        XCTAssertEqual(exported.includes, MetricExportIncludes(request: false, widgetStyle: true))
+        XCTAssertNil(exported.payload?.request)
+    }
+
+    func testEncodedDatesMatchCurlWithoutDecodingOtherParameters() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com/%7Btoday%7D?a=%7byesterday%7d&b=%7Bdate%3AyyyyMMdd%7D&c=a%2Fb%26x%3D%7Bother%7D"))
+        let timezone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let clock = Date(timeIntervalSince1970: 86400)
+        let expected = "https://example.com/1970-01-02?a=1970-01-01&b=19700102&c=a%2Fb%26x%3D%7Bother%7D"
+        XCTAssertEqual(DynamicURL.resolve(url, timezone: timezone, clock: clock).absoluteString, expected)
+        let request = RequestData(headers: [:], method: "GET", url: url)
+        XCTAssertTrue(MetricShareComposer.curlCommand(
+            for: request, includeHeaders: false, clock: clock, timezone: timezone
+        ).contains(expected))
     }
 
     func testExportOmitsRequestWhenDisabled() throws {

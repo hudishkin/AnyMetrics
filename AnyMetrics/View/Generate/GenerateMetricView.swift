@@ -7,7 +7,7 @@ struct GenerateMetricView: View {
     @StateObject
     private var viewState: ViewState<Interactor>
     @ObservedObject
-    private var generation = GenerationJobService.shared
+    private var generation: GenerationJobService
     @EnvironmentObject
     private var mainState: ViewState<MainView.Interactor>
     @FocusState
@@ -20,29 +20,8 @@ struct GenerateMetricView: View {
     private var colorScheme
     @Environment(\.presentationMode)
     private var presentationMode
-    /// Hidden bubble is pre-rotated, so the next compose entrance can tumble it in.
     @State
-    private var bubbleTucked: Bool
-    /// Bumps when a tuck should be dropped. A late tuck must not flip a visible bubble.
-    @State
-    private var tuckToken = 0
-    @State
-    private var questionEcho: String?
-    @State
-    private var shownLine = ""
-    @State
-    private var lineHidden = false
-    @State
-    private var lineSqueezed = false
-    @State
-    private var robotLineToken = 0
-    @State
-    private var preparingNew = false
-    @State
-    private var sending = false
-    /// Shown before the async send lands. The field animation used to drop that update.
-    @State
-    private var pendingLines: [String] = []
+    private var failedLoadID: UUID?
     @State
     private var showHistory = false
     @ObservedObject
@@ -58,9 +37,6 @@ struct GenerateMetricView: View {
     private var confirmReset = false
     @State
     private var confirmCancel = false
-    /// Closes an open message menu when the rest of the screen is tapped.
-    @State
-    private var messageMenuDismiss = 0
     private var onDismissResult: () -> Void
     private var onRememberJob: (UUID) -> Void
     /// History passes a job directly. The gallery screen reads `reopen` instead.
@@ -87,12 +63,12 @@ struct GenerateMetricView: View {
         jobID: UUID? = nil,
         sourceMetric: Metric? = nil,
         reopen: GenerateReopen = .detached,
+        generation: GenerationJobService? = nil,
         onDismissResult: @escaping () -> Void = {},
         onRememberJob: @escaping (UUID) -> Void = { _ in }
     ) {
-        let record = jobID.flatMap { GenerationJobService.shared.record(jobID: $0) }
-        let done = record?.job.flatMap(GeneratedMetricAdapter.metric(from:)) != nil
-        let answers = record?.job?.dialog.compactMap(\.answer) ?? []
+        let generation = generation ?? .shared
+        let record = jobID.flatMap { generation.record(jobID: $0) }
         let headersEmpty = sourceMetric?.request?.headers.isEmpty ?? true
         let initialSource: BuilderAPI.MetricInput? = {
             if let sourceMetric, headersEmpty {
@@ -104,70 +80,45 @@ struct GenerateMetricView: View {
         self.onRememberJob = onRememberJob
         self.suppliedJobID = jobID
         _reopen = ObservedObject(wrappedValue: reopen)
-        _bubbleTucked = State(initialValue: done)
+        _generation = ObservedObject(wrappedValue: generation)
         _attachedMetric = State(initialValue: sourceMetric)
         _headersResolved = State(initialValue: sourceMetric == nil || headersEmpty)
         _viewState = StateObject(
-            wrappedValue: ViewState(
-                Interactor(
-                    jobID: jobID,
-                    prompt: record?.prompt,
-                    answers: answers,
-                    sourceMetric: initialSource
-                )
-            )
+            wrappedValue: ViewState(Interactor(jobID: jobID, sourceMetric: initialSource, jobs: generation))
         )
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            let robot = robotSize(for: proxy.size.height)
-            ZStack(alignment: .top) {
+        let phase = phase
+        VStack(spacing: 0) {
+            GeometryReader { proxy in
+                let size = robotSize(for: proxy.size.height)
                 ZStack {
-                    if let metric = completedMetric, presentsResult {
-                        GeneratedMetricCard(
-                            metric: metric,
-                            size: robot,
-                            source: completedSource,
-                            isSaved: isSaved(metric),
-                            note: authorizationNote,
-                            onAdd: { add(metric) }
-                        )
-                        .transition(.scale(scale: 0.94).combined(with: .opacity))
+                    if phase == .result, let metric = completedMetric {
+                        ScrollView {
+                            GeneratedMetricCard(
+                                metric: metric,
+                                size: size,
+                                source: completedSource,
+                                isSaved: isSaved(metric),
+                                note: authorizationNote,
+                                onAdd: { add(metric) }
+                            )
+                            .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                        }
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.97).combined(with: .opacity))
+                    } else {
+                        conversation(phase, viewport: proxy.size, robot: size)
+                            .transition(.opacity)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(presentsResult)
-                .animation(cardMotion, value: presentsResult)
-
-                VStack(spacing: 0) {
-                    robotHeader(width: proxy.size.width, robot: robot)
-                    GenerateMessageLane(
-                        lines: indexedLines,
-                        scrollKey: presentsResult ? [] : displayedUserLines,
-                        speech: speech,
-                        dismissToken: messageMenuDismiss
-                    )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .opacity(presentsResult ? 0 : 1)
-                        .allowsHitTesting(!presentsResult)
-                        .accessibilityHidden(presentsResult)
-                        .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeOut(duration: 0.22), value: presentsResult)
-                }
-                .allowsHitTesting(!presentsResult)
+                .animation(.easeOut(duration: 0.2), value: phase == .result)
             }
-            .padding(.bottom, Constants.composerSlot)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                isComposerFocused = false
-                messageMenuDismiss += 1
-            }
+            composerDock(phase)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+                .frame(maxWidth: 620)
         }
-        .overlay(alignment: .bottom) {
-            composerDock
-        }
-        .animation(.spring(response: 0.48, dampingFraction: 0.84), value: showsAnswerComposer)
-        .animation(.spring(response: 0.48, dampingFraction: 0.84), value: showsRetry)
         .background(alignment: .top) {
             RobotGradientWash(
                 direction: .down,
@@ -187,7 +138,7 @@ struct GenerateMetricView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 ZStack {
                     NavigationLink(isActive: $showHistory) {
-                        GenerateHistoryView()
+                        GenerateHistoryView(jobs: generation)
                     } label: {
                         EmptyView()
                     }
@@ -209,14 +160,15 @@ struct GenerateMetricView: View {
                                 Label(AnyMetricsStrings.Generate.cancel, systemImage: "xmark.circle")
                             }
                             .accessibilityIdentifier("generate.menu.cancel")
+                        } else {
+                            Button(role: .destructive) {
+                                confirmReset = true
+                            } label: {
+                                Label(AnyMetricsStrings.Generate.reset, systemImage: "arrow.counterclockwise")
+                            }
+                            .disabled(viewState.state.activity != .idle)
+                            .accessibilityIdentifier("generate.menu.reset")
                         }
-
-                        Button(role: .destructive) {
-                            confirmReset = true
-                        } label: {
-                            Label(AnyMetricsStrings.Generate.reset, systemImage: "arrow.counterclockwise")
-                        }
-                        .accessibilityIdentifier("generate.menu.reset")
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 17, weight: .semibold))
@@ -239,11 +191,11 @@ struct GenerateMetricView: View {
         }
         .alert(AnyMetricsStrings.Generate.cancel, isPresented: $confirmCancel) {
             Button(AnyMetricsStrings.Generate.cancel, role: .destructive) {
-                cancelLive()
+                viewState.trigger(.cancel)
             }
             Button(AnyMetricsStrings.Common.close, role: .cancel) {}
         } message: {
-            Text(AnyMetricsStrings.Generate.Reset.message)
+            Text(AnyMetricsStrings.Generate.cancelMessage)
         }
         .alert(AnyMetricsStrings.Generate.SourceHeaders.title, isPresented: $confirmHeaders) {
             Button(AnyMetricsStrings.Generate.SourceHeaders.strip) {
@@ -261,47 +213,33 @@ struct GenerateMetricView: View {
             if discardedRestoredDialog {
                 clearForBlankRoute()
             } else if pinnedFinishedJobID != nil {
-                clearFinishedChrome()
+                composerText = ""
             }
             appliedRouteToken = reopen.state.token
-            viewState.trigger(.onAppear)
             if !didTrackScreenOpen {
                 didTrackScreenOpen = true
                 AnalyticsEvents.generateScreenOpened(entry: generateEntry)
             }
-            Task { await session.refreshAccount() }
-            if shownLine.isEmpty {
-                shownLine = robotLine
-            }
-            if let question = liveQuestion {
-                questionEcho = question.text
-            }
             askAboutHeadersIfNeeded()
         }
-        .onChange(of: presentsResult) { showing in
-            guard showing else { return }
-            isComposerFocused = false
-            scheduleBubbleCock()
+        .task {
+            guard !isPreview else { return }
+            await generation.resume()
+            await session.refreshAccount()
         }
-        .onChange(of: robotLine) { newValue in
-            updateRobotLine(newValue)
+        .task(id: detailJobID) {
+            if let id = detailJobID { await loadDetails(id) }
         }
-        .onChange(of: liveQuestion) { question in
-            if let question {
-                questionEcho = question.text
-            } else if completedMetric == nil {
-                questionEcho = nil
+        .onChange(of: phase) { next in
+            if next != .prompt && next.question?.allowsFreeText != true {
+                isComposerFocused = false
             }
-        }
-        .onChange(of: viewState.state.draft) { newValue in
-            guard !sending, composerText != newValue else { return }
-            composerText = newValue
         }
         .onChange(of: reopen.state) { next in
             guard reopen !== GenerateReopen.detached else { return }
             appliedRouteToken = next.token
             if let id = next.jobID, dismissedJobID != id, finishedMetric(id) != nil {
-                clearFinishedChrome()
+                composerText = ""
                 return
             }
             if next.jobID == nil, next.token != "new" {
@@ -312,33 +250,14 @@ struct GenerateMetricView: View {
             if let id {
                 onRememberJob(id)
             }
-            clearPreparingNewIfReady()
-        }
-        .onChange(of: viewState.state.userLines) { lines in
-            if lines.isEmpty || lines.count >= pendingLines.count {
-                pendingLines = []
-            }
-            clearPreparingNewIfReady()
-        }
-        .onChange(of: showsWaitingComposer) { waiting in
-            if waiting {
-                isComposerFocused = false
-            } else {
-                sending = false
-            }
-        }
-        .onChange(of: locksAnswerComposer) { locked in
-            if locked {
-                isComposerFocused = false
-            }
         }
         .onReceive(viewState.notifications) { notification in
             switch notification {
             case .submitted:
-                isComposerFocused = false
+                composerText = ""
+            case .cancelled:
+                clearLocalState()
             case .paymentRequired(let text):
-                sending = false
-                pendingLines = []
                 composerText = text
                 askForCredits(text)
             }
@@ -388,158 +307,127 @@ struct GenerateMetricView: View {
     private func finishTopUp() {
         let text = promptAwaitingCredits
         promptAwaitingCredits = nil
-        guard purchasedCredits, let text, showsPromptComposer else { return }
+        guard purchasedCredits, let text, phase == .prompt else { return }
         purchasedCredits = false
         submitPrompt(text)
     }
 
-    private func submitPrompt(_ text: String) {
-        sending = true
-        pendingLines.append(text)
-        composerText = ""
-        isComposerFocused = false
-        viewState.trigger(.send(text))
-    }
-
     private var isDark: Bool { colorScheme == .dark }
 
-    /// Face, bubble, and field. Off while the finished metric holds the screen.
-    private var composeShown: Bool { !presentsResult }
+    private var record: GenerationJobRecord? {
+        activeJobID.flatMap { generation.record(jobID: $0) }
+    }
 
-    private var composerDock: some View {
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 10) {
-                if composeShown, !showsRetry, let error = viewState.state.generationError {
-                    statusText(error)
-                } else if showsPromptComposer, outOfCredits {
-                    statusText(AnyMetricsStrings.Generate.noCredits)
-                }
-                if showsPromptComposer {
-                    if let attachedMetric {
-                        GenerateSourceMetricChip(title: attachedMetric.title)
-                    } else {
-                        GenerateExamples(examples: viewState.state.examples) { example in
-                            composerText = example.title
-                            viewState.trigger(.selectExample(example.id))
-                            DispatchQueue.main.async {
-                                isComposerFocused = true
-                            }
-                        }
+    private var phase: Phase {
+        viewState.state.phase(
+            for: record,
+            hasMetric: completedMetric != nil,
+            loadingFailed: failedLoadID != nil && failedLoadID == activeJobID,
+            reconnecting: activeJobID.map(generation.isReconnecting) ?? false
+        )
+    }
+
+    private var detailJobID: UUID? {
+        guard record == nil || record?.needsDetails == true else { return nil }
+        return activeJobID
+    }
+
+    private func loadDetails(_ id: UUID) async {
+        failedLoadID = nil
+        let loaded = await generation.wake(jobID: id)
+        if !loaded && !Task.isCancelled { failedLoadID = id }
+    }
+
+    private var canCancelLiveJob: Bool {
+        record?.isOpen == true && viewState.state.activity == .idle
+    }
+
+    private func submitPrompt(_ text: String, answering jobID: UUID? = nil) {
+        guard headersResolved, viewState.state.activity == .idle else { return }
+        isComposerFocused = false
+        viewState.trigger(.send(text, answering: jobID))
+    }
+
+    private func composerDock(_ phase: Phase) -> some View {
+        VStack(spacing: 8) {
+            switch phase {
+            case .prompt:
+                if let title = attachedMetric?.title ?? viewState.state.sourceMetric?.title {
+                    GenerateSourceMetricChip(title: title)
+                } else {
+                    GenerateExamples(examples: viewState.state.examples) { example in
+                        AnalyticsEvents.generateExampleSelected(exampleID: example.id)
+                        composerText = example.title
+                        isComposerFocused = true
                     }
                 }
-                if showsRetry {
-                    retryButton
+                composer(answering: nil)
+            case .question(let question):
+                if question.allowsFreeText, let id = activeJobID {
+                    composer(answering: id)
                 } else {
-                    composer(
-                        answer: showsAnswerComposer,
-                        waiting: fieldWaiting,
-                        locked: locksAnswerComposer
-                    )
+                    statusText(viewState.state.generationError ?? AnyMetricsStrings.Generate.chooseOption)
+                        .padding(.vertical, 12)
+                }
+            case .waiting:
+                if let error = viewState.state.generationError { statusText(error) }
+                if canCancelLiveJob {
+                    GenerateDockButton(title: AnyMetricsStrings.Generate.cancel, identifier: "generate.cancel") {
+                        confirmCancel = true
+                    }
+                } else {
+                    Color.clear.frame(height: 48)
+                }
+            case .retrySubmission:
+                GenerateDockButton(title: AnyMetricsStrings.Generate.tryAgain, identifier: "generate.retry") {
+                    guard let text = viewState.state.userLines.first else { return }
+                    AnalyticsEvents.generateRetry()
+                    submitPrompt(text)
+                }
+            case .edit:
+                GenerateDockButton(title: AnyMetricsStrings.Generate.editPrompt, identifier: "generate.retry") {
+                    AnalyticsEvents.generateRetry()
+                    startNew(editing: record?.prompt)
+                }
+            case .reload:
+                GenerateDockButton(title: AnyMetricsStrings.Generate.tryAgain, identifier: "generate.retry") {
+                    guard let id = activeJobID else { return }
+                    Task { await loadDetails(id) }
+                }
+            case .result:
+                GenerateDockButton(title: AnyMetricsStrings.Generate.generateNew, identifier: "generate.new") {
+                    AnalyticsEvents.generateReset(reason: "new")
+                    startNew()
                 }
             }
-            .padding(.top, 4)
-            .padding(.bottom, 8)
-            .offset(y: composeShown || reduceMotion ? 0 : 76)
-            .opacity(composeShown ? 1 : 0)
-            .allowsHitTesting(composeShown)
-            .accessibilityHidden(!composeShown)
-            .animation(fieldMotion, value: composeShown)
-
-            Group {
-                if showsNew {
-                    newButton
-                        .padding(.top, 4)
-                        .padding(.bottom, 8)
-                        .transition(.opacity)
-                }
-            }
-            .animation(.easeOut(duration: 0.2), value: showsNew)
         }
     }
 
-    private var showsPromptComposer: Bool {
-        preparingNew || (completedMetric == nil && displayedUserLines.isEmpty)
-    }
-
-    private var showsNew: Bool {
-        presentsResult
-    }
-
-    /// The card stays up once it exists. Generate New is what takes it down.
-    private var presentsResult: Bool {
-        !preparingNew && completedMetric != nil
-    }
-
-    private var showsAnswerComposer: Bool {
-        completedMetric == nil && liveQuestion != nil && !viewState.state.isAnswering
-    }
-
-    /// Choice-only questions keep the field visible, but typing and Send stay off.
-    private var locksAnswerComposer: Bool {
-        showsAnswerComposer && !(liveQuestion?.allowsFreeText ?? true)
-    }
-
-    /// Covers the gap before the job state catches the tap.
-    private var fieldWaiting: Bool {
-        showsWaitingComposer || sending
-    }
-
-    /// The field stays up while a search or an answer is in flight.
-    private var showsWaitingComposer: Bool {
-        completedMetric == nil
-            && !preparingNew
-            && !showsRetry
-            && !isCancelled
-            && (viewState.state.isAnswering || (!displayedUserLines.isEmpty && liveQuestion == nil))
-    }
-
-    private var faceKind: RobotFaceView.Kind {
-        if showsAnswerComposer {
-            return .awaiting
+    @ViewBuilder
+    private func composer(answering jobID: UUID?) -> some View {
+        let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.count > GenerationJobService.maximumPromptLength {
+            statusText(AnyMetricsStrings.Generate.promptTooLong)
+        } else if let error = viewState.state.generationError {
+            statusText(error)
+        } else if jobID == nil, outOfCredits {
+            statusText(AnyMetricsStrings.Generate.noCredits)
         }
-        if completedMetric == nil, failureMessage != nil || isCancelled {
-            return .notFound
+        GenerateComposer(
+            text: $composerText,
+            isFocused: $isComposerFocused,
+            placeholder: jobID == nil ? AnyMetricsStrings.Generate.placeholder : AnyMetricsStrings.Generate.answerPlaceholder,
+            fieldIdentifier: jobID == nil ? "generate.draft" : "generate.answer"
+        ) {
+            let prompt = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !prompt.isEmpty else { return }
+            ImpactHelper.impactButton()
+            submitPrompt(prompt, answering: jobID)
         }
-        if completedMetric == nil, isSearching {
-            return .working
+        .disabled(!headersResolved)
+        .onChange(of: composerText) { _ in
+            if viewState.state.generationError != nil { viewState.trigger(.clearError) }
         }
-        return .glance
-    }
-
-    /// Prompt sent, answer in flight, or the job is still finding a source.
-    private var isSearching: Bool {
-        sending || viewState.state.isAnswering || showsWaitingComposer || showsResearching || !displayedUserLines.isEmpty
-    }
-
-    /// Greeting plays once. The other scenes play their intro once, then keep a quiet loop going.
-    private var faceLoops: Bool {
-        switch faceKind {
-        case .working, .awaiting, .notFound:
-            true
-        case .glance, .widget:
-            false
-        }
-    }
-
-    private var showsRetry: Bool {
-        !preparingNew
-            && completedMetric == nil
-            && liveQuestion == nil
-            && !viewState.state.isAnswering
-            && (failureMessage != nil || isCancelled)
-    }
-
-    /// Open job that can still be stopped on the server.
-    private var canCancelLiveJob: Bool {
-        guard !presentsResult, let jobID = viewState.state.jobID,
-              let record = generation.record(jobID: jobID) else { return false }
-        return record.isOpen
-    }
-
-    private var isCancelled: Bool {
-        guard completedMetric == nil, let jobID = activeJobID,
-              let record = generation.record(jobID: jobID) else { return false }
-        return record.status == .cancelled || record.job?.status == .cancelled
     }
 
     /// Blank route after a finished visit, while this screen still has the previous dialog.
@@ -559,84 +447,31 @@ struct GenerateMetricView: View {
         generation.record(jobID: jobID)?.job.flatMap(GeneratedMetricAdapter.metric(from:))
     }
 
-    private func clearFinishedChrome() {
-        preparingNew = false
-        sending = false
-        pendingLines = []
-        composerText = ""
-        questionEcho = nil
-    }
-
     private func clearForBlankRoute() {
-        tuckToken += 1
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            dismissedJobID = nil
-            preparingNew = false
-            sending = false
-            pendingLines = []
-            composerText = ""
-            isComposerFocused = false
-            questionEcho = nil
-            lineHidden = false
-            lineSqueezed = false
-            bubbleTucked = false
-            clearAttachedMetric()
-            showRobotLine(AnyMetricsStrings.Generate.greeting)
-        }
-        viewState.trigger(.reset)
-    }
-
-    private func startNew() {
-        tuckToken += 1
-        // Cock while the result is still up, then let the next turn tumble the bubble in.
-        if presentsResult, !reduceMotion, !bubbleTucked {
-            bubbleTucked = true
-            let token = tuckToken
-            Task { @MainActor in
-                await Task.yield()
-                guard token == tuckToken else { return }
-                commitNew(cancelFirst: false)
-            }
-            return
-        }
-        commitNew(cancelFirst: false)
-    }
-
-    private func cancelLive() {
-        tuckToken += 1
-        commitNew(cancelFirst: true)
-    }
-
-    private func commitNew(cancelFirst: Bool) {
-        bubbleTucked = false
-        dismissedJobID = requestedJobID
-        preparingNew = true
-        sending = false
-        pendingLines = []
+        dismissedJobID = nil
         composerText = ""
         isComposerFocused = false
-        questionEcho = nil
         clearAttachedMetric()
-        onDismissResult()
-        showRobotLine(AnyMetricsStrings.Generate.greeting)
-        viewState.trigger(cancelFirst ? .cancel : .reset)
+        viewState.trigger(.reset(keepingSource: false))
     }
 
-    /// After the bubble has left, cock it while it is invisible so the return trip can tumble.
-    private func scheduleBubbleCock() {
-        tuckToken += 1
-        let token = tuckToken
-        guard !reduceMotion else {
-            bubbleTucked = true
-            return
+    private func clearLocalState() {
+        dismissedJobID = requestedJobID
+        isComposerFocused = false
+        composerText = ""
+        clearAttachedMetric()
+        onDismissResult()
+    }
+
+    private func startNew(editing prompt: String? = nil) {
+        if let prompt {
+            dismissedJobID = requestedJobID
+            composerText = prompt
+            onDismissResult()
+        } else {
+            clearLocalState()
         }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 460_000_000)
-            guard token == tuckToken, presentsResult else { return }
-            bubbleTucked = true
-        }
+        viewState.trigger(.reset(keepingSource: prompt != nil))
     }
 
     private func clearAttachedMetric() {
@@ -666,26 +501,6 @@ struct GenerateMetricView: View {
             )
         )
         headersResolved = true
-    }
-
-    private func clearPreparingNewIfReady() {
-        guard preparingNew else { return }
-        guard viewState.state.jobID == nil, viewState.state.userLines.isEmpty else { return }
-        preparingNew = false
-    }
-
-    private var retryButton: some View {
-        GenerateDockButton(title: AnyMetricsStrings.Generate.tryAgain, identifier: "generate.retry") {
-            AnalyticsEvents.generateRetry()
-            startNew()
-        }
-    }
-
-    private var newButton: some View {
-        GenerateDockButton(title: AnyMetricsStrings.Generate.generateNew, identifier: "generate.new") {
-            AnalyticsEvents.generateReset(reason: "new")
-            startNew()
-        }
     }
 
     /// Finished job passed in from the gallery. Wins over a conversation restored from the previous visit.
@@ -757,325 +572,85 @@ struct GenerateMetricView: View {
         min(Constants.robotMaxSize, max(Constants.robotMinSize, height * Constants.robotHeightShare)).rounded()
     }
 
-    private func robotHeader(width: CGFloat, robot: CGFloat) -> some View {
-        VStack(spacing: 8) {
-            ZStack(alignment: .top) {
-                face(size: robot)
-                robotBubble(maxWidth: Constants.textWidth(in: width))
-                    .fixedSize()
-                    .rotation3DEffect(
-                        .degrees(bubbleSpin),
-                        axis: (x: 1, y: 0.28, z: 0),
-                        anchor: .center,
-                        perspective: 0.5
+    private func conversation(_ phase: Phase, viewport: CGSize, robot: CGFloat) -> some View {
+        let width = Constants.textWidth(in: viewport.width)
+        let lines = viewState.state.lines(for: record)
+        let kind = faceKind(phase)
+        return ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 0) {
+                    RobotFaceView(size: robot, kind: kind, style: robotFaceStyle, loop: phase.isWorking)
+                        .frame(width: robot, height: robot)
+
+                    RobotLineBubble(
+                        text: message(phase),
+                        options: phase.question?.options.filter {
+                            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        } ?? [],
+                        optionPreviews: phase.question?.optionPreviews ?? [],
+                        refundedCredits: record?.refundedCredits,
+                        isWorking: phase.isWorking,
+                        maxWidth: width,
+                        onSelectOption: { option in
+                            guard let id = activeJobID, self.phase.question == phase.question else { return }
+                            ImpactHelper.impactButton()
+                            submitPrompt(option, answering: id)
+                        }
                     )
-                    .scaleEffect(composeShown || reduceMotion ? 1 : 0.96)
-                    .padding(.top, robot * (1 - Constants.bubbleOverlapShare))
-                    .offset(y: composeShown || reduceMotion ? 0 : -min(200, robot * 1.05))
-                    .opacity(composeShown ? 1 : 0)
-                    .animation(bubbleMotion, value: composeShown)
-                    .allowsHitTesting(composeShown && !choiceOptions.isEmpty)
-                    .accessibilityHidden(!composeShown)
+                    .padding(.top, -robot * Constants.bubbleOverlapShare)
+                    if !lines.isEmpty {
+                        Spacer(minLength: 32)
+                        GenerateMessageLane(lines: lines, maxWidth: width)
+                    }
+                }
+                .padding(.top, min(32, max(12, viewport.height * 0.075)))
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity, minHeight: viewport.height, alignment: .top)
+                .contentShape(Rectangle())
+                .id("conversation")
+                .onTapGesture { isComposerFocused = false }
             }
-            .frame(width: robot, height: robot)
-            .offset(y: robot * Constants.robotDropShare)
-            addSlot
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: phase) { next in
+                if !next.isWorking || viewState.state.activity == .submitting {
+                    reader.scrollTo("conversation", anchor: .top)
+                }
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Constants.headerTop)
-        .allowsHitTesting(composeShown)
     }
 
-    /// Black Pro face is one of the live subscription indicators.
     private var robotFaceStyle: RobotFaceView.Style {
         session.account?.subscription.pro == true ? .premium : .standard
     }
 
-    private func face(size: CGFloat) -> some View {
-        RobotFaceView(size: size, kind: faceKind, style: robotFaceStyle, loop: faceLoops)
-            .frame(width: size, height: size)
-            .offset(y: composeShown || reduceMotion ? 0 : -300)
-            .opacity(composeShown ? 1 : 0)
-            .animation(faceMotion, value: composeShown)
-    }
-
-    private var addSlot: some View {
-        Color.clear.frame(height: 34)
-    }
-
-    /// The model line list once it has caught the tap. Until then, the text just sent.
-    private var visibleUserLines: [String] {
-        let stored = viewState.state.userLines
-        return stored.count >= pendingLines.count ? stored : pendingLines
-    }
-
-    /// Prompt, then each answer the job has stored. A reply still in flight is appended until the dialog catches it.
-    private var displayedUserLines: [String] {
-        let local = visibleUserLines
-        guard let jobID = activeJobID,
-              let record = generation.record(jobID: jobID) else { return local }
-        var lines: [String] = []
-        let prompt = record.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !prompt.isEmpty {
-            lines.append(prompt)
-        }
-        for turn in record.job?.dialog ?? [] {
-            let answer = turn.answer?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !answer.isEmpty {
-                lines.append(answer)
-            }
-        }
-        if jobID == viewState.state.jobID, local.count > lines.count {
-            lines.append(contentsOf: local.suffix(local.count - lines.count))
-        }
-        return lines
-    }
-
-    private var indexedLines: [GenerateMessageLane.Line] {
-        guard !preparingNew, !presentsResult else { return [] }
-        return displayedUserLines.enumerated().map { GenerateMessageLane.Line(index: $0.offset, text: $0.element) }
-    }
-
-    /// Forward somersault while the bubble is parked above the face. Upright once compose is back.
-    private var bubbleSpin: Double {
-        guard !reduceMotion, !composeShown, bubbleTucked else { return 0 }
-        return -200
-    }
-
-    /// Light mass. The bubble follows a moment later, so it trails the head on the way out.
-    private var exitUp: Animation {
-        .spring(response: 0.58, dampingFraction: 0.82)
-    }
-
-    /// Drops in from above and settles. A little overshoot keeps the stop from feeling braked.
-    private var faceEntrance: Animation {
-        .spring(response: 0.5, dampingFraction: 0.76)
-    }
-
-    /// Tumbles into the chin slot after the face has started to land.
-    private var bubbleEntrance: Animation {
-        .spring(response: 0.62, dampingFraction: 0.76)
-    }
-
-    /// Rises from below. Heavier than the face, so it sits rather than snaps.
-    private var fieldEntrance: Animation {
-        .spring(response: 0.56, dampingFraction: 0.8)
-    }
-
-    /// Leaves downward without the entrance's settle. The metric is what the eye should catch.
-    private var fieldLeave: Animation {
-        .spring(response: 0.44, dampingFraction: 0.88)
-    }
-
-    private var faceMotion: Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : (composeShown ? faceEntrance : exitUp)
-    }
-
-    private var bubbleMotion: Animation {
-        reduceMotion
-            ? .easeOut(duration: 0.2)
-            : (composeShown ? bubbleEntrance.delay(0.16) : exitUp.delay(0.05))
-    }
-
-    private var fieldMotion: Animation {
-        reduceMotion
-            ? .easeOut(duration: 0.2)
-            : (composeShown ? fieldEntrance.delay(0.1) : fieldLeave)
-    }
-
-    private var cardMotion: Animation {
-        reduceMotion
-            ? .easeOut(duration: 0.2)
-            : (presentsResult ? arrive.delay(0.1) : .spring(response: 0.4, dampingFraction: 0.9))
-    }
-
-    private var arrive: Animation {
-        .spring(response: 0.52, dampingFraction: 0.8)
-    }
-
-    private var speech: Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)
-    }
-
-    private func showRobotLine(_ text: String) {
-        robotLineToken += 1
-        shownLine = text
-        lineHidden = false
-        lineSqueezed = false
-    }
-
-    /// Inhale, then speak: the old text clears fast, the bubble springs to the new size with a light overshoot, the new text lands last.
-    private func updateRobotLine(_ newValue: String) {
-        guard !shownLine.isEmpty, shownLine != newValue else {
-            showRobotLine(newValue)
-            return
-        }
-        guard !reduceMotion else {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                showRobotLine(newValue)
-            }
-            return
-        }
-        robotLineToken += 1
-        let token = robotLineToken
-        withAnimation(.easeIn(duration: 0.14)) {
-            lineHidden = true
-            lineSqueezed = true
-        }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 140_000_000)
-            guard token == robotLineToken else { return }
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.66)) {
-                shownLine = newValue
-                lineSqueezed = false
-            }
-            withAnimation(.easeOut(duration: 0.26).delay(0.07)) {
-                lineHidden = false
-            }
+    private func faceKind(_ phase: Phase) -> RobotFaceView.Kind {
+        switch phase {
+        case .prompt, .result: return .glance
+        case .waiting: return .working
+        case .question: return .awaiting
+        case .edit, .retrySubmission, .reload: return .notFound
         }
     }
 
-    private var liveQuestion: BuilderAPI.Question? {
-        guard let jobID = viewState.state.jobID,
-              let record = generation.record(jobID: jobID),
-              record.status == .needsInput,
-              let question = record.job?.question,
-              !question.text.isEmpty else { return nil }
-        return question
-    }
-
-    /// Choice buttons inside the robot bubble while the live question text is on screen.
-    private var choiceOptions: [String] {
-        guard !viewState.state.isAnswering,
-              let question = liveQuestion else { return [] }
-        let visible = shownLine.isEmpty ? robotLine : shownLine
-        guard visible == question.text else { return [] }
-        return question.options.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    }
-
-    /// Single honest status while the job is still searching. Clarification replaces it.
-    private var showsResearching: Bool {
-        guard !preparingNew, !presentsResult, failureMessage == nil, !isCancelled else { return false }
-        if !viewState.state.isAnswering, liveQuestion != nil { return false }
-        return !displayedUserLines.isEmpty
-    }
-
-    private var robotLine: String {
-        if preparingNew {
-            return AnyMetricsStrings.Generate.greeting
+    private func message(_ phase: Phase) -> String {
+        switch phase {
+        case .prompt:
+            return viewState.state.sourceMetric == nil && attachedMetric == nil
+                ? AnyMetricsStrings.Generate.greeting : AnyMetricsStrings.Generate.editGreeting
+        case .waiting(let text), .edit(let text), .retrySubmission(let text): return text
+        case .question(let question): return question.text
+        case .reload: return AnyMetricsStrings.Generate.loadFailed
+        case .result: return ""
         }
-        if !viewState.state.isAnswering, let question = liveQuestion {
-            return question.text
-        }
-        if presentsResult, let questionEcho {
-            return questionEcho
-        }
-        if isCancelled, !presentsResult {
-            return AnyMetricsStrings.Generate.cancelled
-        }
-        if let failure = failureMessage, !presentsResult {
-            return failure
-        }
-        if showsResearching {
-            return AnyMetricsStrings.Generate.searching
-        }
-        return AnyMetricsStrings.Generate.greeting
-    }
-
-    private var failureMessage: String? {
-        guard completedMetric == nil else { return nil }
-        if let error = viewState.state.generationError, !error.isEmpty, !viewState.state.userLines.isEmpty {
-            return error
-        }
-        guard let jobID = viewState.state.jobID,
-              let record = generation.record(jobID: jobID) else { return nil }
-        guard record.status == .failed || record.job?.status == .failed else { return nil }
-        let text = record.job?.error?.message ?? record.failure ?? ""
-        return text.isEmpty ? nil : text
-    }
-
-    private func robotBubble(maxWidth: CGFloat) -> some View {
-        let previews = choiceOptions.isEmpty
-            ? []
-            : (liveQuestion?.optionPreviews ?? [])
-        return RobotLineBubble(
-            text: shownLine.isEmpty ? robotLine : shownLine,
-            options: choiceOptions,
-            optionPreviews: previews,
-            textHidden: lineHidden,
-            squeezed: lineSqueezed,
-            maxWidth: maxWidth,
-            onSelectOption: choiceOptions.isEmpty ? nil : { option in
-                guard !sending, !viewState.state.isAnswering else { return }
-                ImpactHelper.impactButton()
-                submitPrompt(option)
-            }
-        )
-        .accessibilityIdentifier("generate.robot")
     }
 
     private func statusText(_ text: String) -> some View {
         Text(text)
             .font(Constants.examplesFont)
-            .foregroundColor(Constants.secondaryColor)
+            .foregroundColor(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
-    }
-
-    private func composer(answer: Bool, waiting: Bool, locked: Bool = false) -> some View {
-        GenerateComposer(
-            text: Binding(
-                get: { composerText },
-                set: { newValue in
-                    // A focused field writes the old text back after Send. Ignore that echo.
-                    if sending, !newValue.isEmpty { return }
-                    if locked { return }
-                    composerText = newValue
-                    if !sending {
-                        viewState.trigger(.setDraft(newValue))
-                    }
-                }
-            ),
-            isFocused: $isComposerFocused,
-            placeholder: waiting
-                ? AnyMetricsStrings.Generate.waiting
-                : (answer ? AnyMetricsStrings.Generate.answerPlaceholder : AnyMetricsStrings.Generate.placeholder),
-            fieldIdentifier: waiting ? "generate.waiting" : (answer ? "generate.answer" : "generate.draft"),
-            isWaiting: waiting,
-            isLocked: locked,
-            onCancel: (waiting && canCancelLiveJob)
-                ? {
-                    ImpactHelper.impactButton()
-                    confirmCancel = true
-                }
-                : nil,
-            onSend: {
-                guard !locked else { return }
-                let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { return }
-                ImpactHelper.impactButton()
-                guard text.count <= GenerationJobService.maximumPromptLength else {
-                    viewState.trigger(.send(text))
-                    return
-                }
-                if answer {
-                    submitPrompt(text)
-                    return
-                }
-                guard !sending else { return }
-                sending = true
-                Task { @MainActor in
-                    let fresh = await session.refreshAccount()
-                    if fresh, outOfCredits {
-                        sending = false
-                        askForCredits(text)
-                        return
-                    }
-                    submitPrompt(text)
-                }
-            }
-        )
     }
 }
 

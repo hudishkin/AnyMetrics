@@ -231,6 +231,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
             } catch {
                 // Keep previous image if present; signal stale refresh.
                 refreshFailed = true
+                return
             }
         }
         updated = Date()
@@ -279,6 +280,11 @@ public struct Metric: Hashable, Identifiable, Sendable {
             widgetDesign: widgetDesign,
             widgetAppearance: widgetAppearance
         )
+        var appearance = resolvedAppearance
+        if appearance.small.background.fill == .statusGradient || appearance.medium.background.fill == .statusGradient {
+            appearance.automaticPaletteIndex = WidgetStatusGradients.automaticPaletteIndex(for: self)
+            copy.widgetAppearance = appearance
+        }
         try? copy.persistWidgetBackgroundImages()
         copy.copyOwnedFiles(sourceResultImagePath: resultImagePath)
         return copy

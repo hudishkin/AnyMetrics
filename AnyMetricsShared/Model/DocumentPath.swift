@@ -13,8 +13,12 @@ public enum DocumentPath {
     // MARK: - Public API
 
     public static func resolve(_ path: String, in json: JSON) -> String {
-        let segments = split(path)
-        return resolveValue(segments: segments, startIndex: 0, current: json)
+        resolveValue(segments: split(path), startIndex: 0, current: json) ?? "null"
+    }
+
+    /// The editor must distinguish a missing field from a literal JSON null.
+    public static func resolveIfPresent(_ path: String, in json: JSON) -> String? {
+        resolveValue(segments: split(path), startIndex: 0, current: json, validate: true)
     }
 
     /// Split a path into segments, respecting `"quoted"` parts (escape `""` inside quotes).
@@ -120,8 +124,9 @@ public enum DocumentPath {
     private static func resolveValue(
         segments: [String],
         startIndex: Int,
-        current: JSON
-    ) -> String {
+        current: JSON,
+        validate: Bool = false
+    ) -> String? {
         var result = current
         for i in startIndex..<segments.count {
             let rule = segments[i]
@@ -140,7 +145,8 @@ public enum DocumentPath {
                     selector,
                     json: result,
                     segments: segments,
-                    fromIndex: i + 1
+                    fromIndex: i + 1,
+                    validate: validate
                 )
             }
 
@@ -155,6 +161,7 @@ public enum DocumentPath {
             } else {
                 result = result[rule]
             }
+            if validate, result.error != nil { return nil }
         }
         return stringify(result)
     }
@@ -224,7 +231,7 @@ public enum DocumentPath {
                 startIndex: fromIndex,
                 current: element
             )
-            return strictDouble(valueStr)
+            return valueStr.flatMap(strictDouble)
         }
     }
 
@@ -259,8 +266,9 @@ public enum DocumentPath {
         _ selector: ElementSelector,
         json: JSON,
         segments: [String],
-        fromIndex: Int
-    ) -> String {
+        fromIndex: Int,
+        validate: Bool
+    ) -> String? {
         guard let array = json.array, !array.isEmpty else {
             return stringify(json)
         }
@@ -269,9 +277,9 @@ public enum DocumentPath {
         case .count:
             return String(array.count)
         case .first:
-            return resolveValue(segments: segments, startIndex: fromIndex, current: array[0])
+            return resolveValue(segments: segments, startIndex: fromIndex, current: array[0], validate: validate)
         case .last:
-            return resolveValue(segments: segments, startIndex: fromIndex, current: array[array.count - 1])
+            return resolveValue(segments: segments, startIndex: fromIndex, current: array[array.count - 1], validate: validate)
         }
     }
 

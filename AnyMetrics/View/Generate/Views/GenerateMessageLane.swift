@@ -1,243 +1,46 @@
 import SwiftUI
 import UIKit
 
-/// The user's lines, pinned to the bottom. The newest sits in front, older ones recede up the lane.
+/// Uses the conversation's scroll view, so older answers remain readable and tappable.
 struct GenerateMessageLane: View {
-    struct Line: Identifiable {
-        let index: Int
-        let text: String
-        var id: Int { index }
-    }
-
-    var lines: [Line]
-    /// Scrolls the newest line into front when it changes.
-    var scrollKey: [String]
-    var speech: Animation
-    /// Bumps when the screen around the lane is tapped, so an open menu closes.
-    var dismissToken: Int
-    @State
-    private var openLineID: Int?
-    /// The screen tap that opened the menu also reaches the lane. Ignore that one close.
-    @State
-    private var ignoreNextDismiss = false
-    @Environment(\.accessibilityReduceMotion)
-    private var reduceMotion
-
-    var body: some View {
-        GeometryReader { lane in
-            let frontInset = CGFloat(28)
-            ScrollViewReader { scroller in
-                ScrollView(showsIndicators: false) {
-                    BottomPinLayout(minHeight: lane.size.height, spacing: -22, bottomInset: frontInset) {
-                        ForEach(lines) { line in
-                            userBubble(
-                                line,
-                                maxWidth: GenerateMetricView.Constants.textWidth(in: lane.size.width),
-                                viewportHeight: lane.size.height,
-                                frontInset: frontInset
-                            )
-                            .zIndex(openLineID == line.id ? 1_000 : Double(line.index))
-                            .id(line.id)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .animation(speech, value: lines.count)
-                    .background(ImmediateScrollTouches())
-                    .background {
-                        if openLineID != nil {
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .onTapGesture(perform: closeMenu)
-                        }
-                    }
-                }
-                .coordinateSpace(name: ScrollDepth.space)
-                .onAppear {
-                    scrollToFront(scroller)
-                }
-                .onChange(of: scrollKey) { _ in
-                    openLineID = nil
-                    withAnimation(speech) {
-                        scrollToFront(scroller)
-                    }
-                }
-                .onChange(of: dismissToken) { _ in
-                    if ignoreNextDismiss {
-                        ignoreNextDismiss = false
-                        return
-                    }
-                    guard openLineID != nil else { return }
-                    closeMenu()
-                }
-            }
-        }
-    }
-
-    private func scrollToFront(_ scroller: ScrollViewProxy) {
-        guard let last = lines.last else { return }
-        scroller.scrollTo(last.id, anchor: .bottom)
-    }
-
-    private var menuSpring: Animation {
-        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.76)
-    }
-
-    private var menuTransition: AnyTransition {
-        reduceMotion ? .opacity : .scale(scale: 0.9, anchor: .bottom).combined(with: .opacity)
-    }
-
-    private func userBubble(_ line: Line, maxWidth: CGFloat, viewportHeight: CGFloat, frontInset: CGFloat) -> some View {
-        let open = openLineID == line.id
-        return UserLineBubble(text: line.text, maxWidth: maxWidth) {
-            toggleMenu(line.id)
-        }
-        .scrollDepth(viewportHeight: viewportHeight, frontInset: frontInset)
-        .overlay(alignment: .top) {
-            if open {
-                UserLineMenu {
-                    copy(line.text)
-                }
-                .fixedSize()
-                .alignmentGuide(.top) { $0[.bottom] + 8 }
-                .transition(menuTransition)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .center)
-        .transition(.opacity)
-        .accessibilityIdentifier("generate.sent.\(line.index)")
-    }
-
-    private func toggleMenu(_ id: Int) {
-        resignKeyboard()
-        let opening = openLineID != id
-        if opening {
-            ignoreNextDismiss = true
-            DispatchQueue.main.async {
-                ignoreNextDismiss = false
-            }
-        }
-        withAnimation(menuSpring) {
-            openLineID = opening ? id : nil
-        }
-    }
-
-    private func copy(_ text: String) {
-        UIPasteboard.general.string = text
-        ImpactHelper.impactLight()
-        closeMenu()
-    }
-
-    private func closeMenu() {
-        resignKeyboard()
-        withAnimation(menuSpring) {
-            openLineID = nil
-        }
-    }
-
-    private func resignKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
-}
-
-/// Shrinks while the finger is down. The menu opens when the press ends.
-private struct UserLineBubble: View {
-    var text: String
+    var lines: [String]
     var maxWidth: CGFloat
-    var onTap: () -> Void
 
     var body: some View {
-        Button(action: onTap) {
-            SpeechBubble(
-                side: .bottomCenter,
-                role: .user,
-                tilt: .zero,
-                maxWidth: maxWidth
-            ) {
-                Text(text)
-                    .font(GenerateMetricView.Constants.bubbleFont)
-                    .foregroundColor(GenerateMetricView.Constants.textColor)
-                    .multilineTextAlignment(.leading)
+        VStack(spacing: 10) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, text in
+                Menu {
+                    Button {
+                        UIPasteboard.general.string = text
+                        ImpactHelper.impactLight()
+                    } label: {
+                        Label(AnyMetricsStrings.Generate.copy, systemImage: "doc.on.clipboard")
+                    }
+                    .accessibilityIdentifier("generate.copy")
+                } label: {
+                    SpeechBubble(side: .bottomCenter, role: .user, maxWidth: maxWidth) {
+                        Text(text)
+                            .font(GenerateMetricView.Constants.bubbleFont)
+                            .foregroundColor(GenerateMetricView.Constants.textColor)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("generate.sent.\(index)")
             }
         }
-        .buttonStyle(UserBubblePressStyle(scale: 0.95))
+        .padding(.bottom, 12)
     }
 }
 
-private struct UserLineMenu: View {
-    var action: () -> Void
-    @Environment(\.colorScheme)
-    private var colorScheme
-
-    var body: some View {
-        Button(action: action) {
-            Label(AnyMetricsStrings.Generate.copy, systemImage: "doc.on.clipboard")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(GenerateMetricView.Constants.textColor)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background {
-                    let style = SpeechBubbleStyle.style(role: .user, scheme: colorScheme)
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(LinearGradient(colors: style.fill, startPoint: .top, endPoint: .bottom))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(style.stroke, lineWidth: 0.75)
-                        }
-                        .shadow(color: style.shadow, radius: 16, y: 8)
-                }
-        }
-        .buttonStyle(UserBubblePressStyle(scale: 0.97))
-        .accessibilityIdentifier("generate.copy")
-    }
-}
-
-/// Press scale. A drag that turns into a scroll cancels it before the menu opens.
-private struct UserBubblePressStyle: ButtonStyle {
-    var scale: CGFloat
-    @Environment(\.accessibilityReduceMotion)
-    private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
-            .animation(
-                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72),
-                value: configuration.isPressed
-            )
-    }
-}
-
-/// A scroll view waits before delivering a touch, so a tap never shows the shrink. Delivering it immediately lets the bubble react on contact, and a drag still cancels into a scroll.
-private struct ImmediateScrollTouches: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView(frame: .zero)
-        view.isUserInteractionEnabled = false
-        view.backgroundColor = .clear
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {
-        DispatchQueue.main.async {
-            var current: UIView? = view
-            while let next = current?.superview {
-                if let scroll = next as? UIScrollView {
-                    scroll.delaysContentTouches = false
-                    return
-                }
-                current = next
-            }
-        }
-    }
-}
-
-/// One bubble for every robot line. It squeezes toward the tail while the old text clears, then springs to the new size.
 struct RobotLineBubble: View {
     var text: String
     var options: [String] = []
     /// Grounded clarify previews keyed by option label. Absent for key-offer / free-text questions.
     var optionPreviews: [BuilderAPI.QuestionOptionPreview] = []
-    var textHidden: Bool
-    var squeezed: Bool
+    var refundedCredits: Int?
+    var isWorking: Bool
     var maxWidth: CGFloat
     var onSelectOption: ((String) -> Void)? = nil
 
@@ -251,13 +54,27 @@ struct RobotLineBubble: View {
             tilt: .zero,
             maxWidth: maxWidth
         ) {
-            VStack(spacing: options.isEmpty ? 0 : 12) {
+            VStack(spacing: 12) {
                 Text(text)
                     .font(GenerateMetricView.Constants.bubbleFont)
                     .foregroundColor(GenerateMetricView.Constants.textColor)
                     .multilineTextAlignment(.center)
                     .lineSpacing(2)
-                    .frame(maxWidth: .infinity)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+                    .animation(.easeOut(duration: 0.16), value: text)
+                    .accessibilityIdentifier(isWorking ? "generate.waiting" : "generate.message")
+
+                if let refundedCredits {
+                    Label(
+                        AnyMetricsStrings.Generate.refund(GenerationCountLabel.text(refundedCredits)),
+                        systemImage: "arrow.uturn.backward.circle.fill"
+                    )
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Color.primary.opacity(0.7))
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("generate.refund")
+                }
 
                 if !options.isEmpty {
                     VStack(spacing: 8) {
@@ -271,10 +88,9 @@ struct RobotLineBubble: View {
                     }
                 }
             }
-            .blur(radius: textHidden ? 5 : 0)
-            .opacity(textHidden ? 0 : 1)
         }
-        .scaleEffect(squeezed ? 0.95 : 1, anchor: .top)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("generate.robot")
         .sheet(item: $presentedPreview) { item in
             OptionPreviewSheet(
                 option: item.option,
@@ -304,7 +120,6 @@ struct RobotLineBubble: View {
             subtitle: hasSnippet ? snippet : host,
             symbolName: SpeechBubbleOptionCard.symbolName(forHost: host),
             subtitleLineLimit: hasSnippet ? 2 : 1,
-            isDisabled: textHidden,
             selectAccessibilityIdentifier: "generate.option.\(index)",
             previewAccessibilityIdentifier: hasPreview ? "generate.option.preview.\(index)" : nil,
             previewAccessibilityLabel: hasPreview ? AnyMetricsStrings.Generate.Option.preview : nil,
@@ -404,35 +219,5 @@ private struct OptionPreviewSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-    }
-}
-
-/// Pins a short message stack to the bottom of the lane. A `Spacer` inside `ScrollView` collapses, which left the bubbles in the far zone.
-private struct BottomPinLayout: Layout {
-    var minHeight: CGFloat
-    var spacing: CGFloat
-    var bottomInset: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions().width
-        let content = contentHeight(width: width, subviews: subviews)
-        return CGSize(width: width, height: max(minHeight, content + bottomInset))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let proposal = ProposedViewSize(width: bounds.width, height: nil)
-        var y = bounds.maxY - bottomInset
-        for subview in subviews.reversed() {
-            let size = subview.sizeThatFits(proposal)
-            y -= size.height
-            subview.place(at: CGPoint(x: bounds.midX, y: y), anchor: .top, proposal: proposal)
-            y -= spacing
-        }
-    }
-
-    private func contentHeight(width: CGFloat, subviews: Subviews) -> CGFloat {
-        let proposal = ProposedViewSize(width: width, height: nil)
-        let heights = subviews.map { $0.sizeThatFits(proposal).height }
-        return heights.reduce(0, +) + spacing * CGFloat(max(subviews.count - 1, 0))
     }
 }

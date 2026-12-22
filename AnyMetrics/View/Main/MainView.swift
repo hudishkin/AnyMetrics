@@ -279,7 +279,7 @@ struct MainView: View {
                             let wasPresented = isMetricOverlayPresented
                             isMetricOverlayPresented = presented
                             if wasPresented && !presented {
-                                scheduleReviewPromptIfNeeded()
+                                presentQueuedSurfaces()
                             }
                         }
                     )
@@ -441,13 +441,13 @@ struct MainView: View {
     }
 
     private func metricEditor(metric: Metric, entry: MetricFormEntry, title: String) -> some View {
-        NavigationView {
+        NavigationStack {
             MetricFormView(
                 allowDismissed: $allowDismissed,
                 metric: metric,
                 entry: entry,
                 action: { updatedMetric in
-                    viewState.trigger(.addPersonalMetricAndRefresh(updatedMetric))
+                    viewState.trigger(.saveMetricForm(updatedMetric, themeOnly: entry == .theme))
                     sheetType = nil
                 }
             )

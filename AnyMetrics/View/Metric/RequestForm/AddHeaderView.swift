@@ -15,6 +15,8 @@ struct AddHeaderView: View {
     }
 
     let mode: Mode
+    private let existing: [String: String]
+    private let replacing: String?
     var action: (String, String) -> Void
     var onDelete: (() -> Void)?
 
@@ -27,16 +29,23 @@ struct AddHeaderView: View {
 
     init(
         mode: Mode = .add,
+        existing: [String: String] = [:],
         headerName: String = "",
         headerValue: String = "",
         onDelete: (() -> Void)? = nil,
         action: @escaping (String, String) -> Void
     ) {
         self.mode = mode
+        self.existing = existing
+        self.replacing = mode == .edit ? headerName : nil
         self.action = action
         self.onDelete = onDelete
         _headerName = State(initialValue: headerName)
         _headerValue = State(initialValue: headerValue)
+    }
+
+    private var normalizedName: String {
+        headerName.trimmingCharacters(in: .whitespaces)
     }
 
     private var isEditing: Bool { mode == .edit }
@@ -61,6 +70,9 @@ struct AddHeaderView: View {
                         TextField(AnyMetricsStrings.Httpheaders.enterName, text: $headerName)
                     }
                 } footer: {
+                    if RequestFormView.HeaderFields.hasConflict(normalizedName, in: existing, replacing: replacing) {
+                        Text(AnyMetricsStrings.Addmetric.Field.headerConflict).foregroundColor(.red)
+                    }
                     HStack {
                         NavigationLink {
                             SearchPickerView(
@@ -104,9 +116,11 @@ struct AddHeaderView: View {
                         HStack(alignment: .center, spacing: Constants.spacing, content: {
                             PrimaryActionButton(
                                 title: actionButtonTitle,
-                                isEnabled: !(headerName.isEmpty || headerValue.isEmpty)
+                                isEnabled: RequestFormView.HeaderFields.isValid(
+                                    name: normalizedName, value: headerValue, existing: existing, replacing: replacing
+                                )
                             ) {
-                                action(headerName, headerValue)
+                                action(normalizedName, headerValue)
                                 presentationMode.wrappedValue.dismiss()
                             }
                         })
@@ -114,6 +128,8 @@ struct AddHeaderView: View {
                     }
                 }
             }
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
             .padding(Constants.formInset)
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)

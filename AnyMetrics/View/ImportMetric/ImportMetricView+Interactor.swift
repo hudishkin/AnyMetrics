@@ -150,6 +150,7 @@ extension ImportMetricView {
             }
 
             var importedMetric = metric.duplicatingIfNeeded(in: metricStore.metrics)
+            importedMetric.updated = nil
             importedMetric.result = ""
             importedMetric.resultImagePath = nil
             importedMetric.resultWithError = false

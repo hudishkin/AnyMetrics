@@ -155,6 +155,9 @@ extension GenerateHistoryView {
             case .completed:
                 return record.job?.result?.metric.title ?? style.title
             case .failed:
+                if let credits = record.refundedCredits {
+                    return AnyMetricsStrings.Generate.refund(GenerationCountLabel.text(credits))
+                }
                 let message = record.job?.error?.message ?? record.failure
                 if let message, !message.isEmpty { return message }
                 return style.title

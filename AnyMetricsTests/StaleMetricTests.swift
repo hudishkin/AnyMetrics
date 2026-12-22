@@ -126,6 +126,34 @@ final class StaleMetricTests: XCTestCase {
         XCTAssertEqual(original.request?.headers["Authorization"], "Bearer secret")
     }
 
+    func testCurrentFailureMarksCachedValueStaleWithoutChangingTime() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = MetricStore(defaults: defaults, key: "metrics")
+        let success = sample(result: "42", refreshFailed: false, updated: Date())
+        store.metrics = [success.id: success]
+        var failed = success
+        failed.markRefreshFailed()
+        let stale = store.saveRefresh(failed)
+        XCTAssertTrue(stale.refreshFailed)
+        XCTAssertEqual(stale.result, "42")
+        XCTAssertEqual(stale.updated, success.updated)
+        XCTAssertEqual(store.metrics[success.id]?.refreshFailed, true)
+        XCTAssertFalse(store.saveRefresh(success).refreshFailed)
+        store.removeMetric(id: success.id)
+    }
+
+    func testDuplicatePreservesAutomaticPaletteAfterReload() throws {
+        let original = sample(result: "42", refreshFailed: false, updated: Date())
+        let copy = original.duplicated()
+        let palette = try XCTUnwrap(copy.widgetAppearance?.automaticPaletteIndex)
+        let reloaded = try JSONDecoder().decode(Metric.self, from: JSONEncoder().encode(copy))
+        XCTAssertEqual(reloaded.widgetAppearance?.automaticPaletteIndex, palette)
+        XCTAssertEqual(reloaded.duplicated().widgetAppearance?.automaticPaletteIndex, palette)
+        XCTAssertEqual(original.duplicated().widgetAppearance?.automaticPaletteIndex, palette)
+    }
+
     func testSaveRefreshKeepsTheNewerValue() {
         let suiteName = "AnyMetrics.StaleMetricTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -283,6 +311,13 @@ final class StaleMetricTests: XCTestCase {
         }
     }
 
+    func testStatusHasNoVerdictBeforeFirstMeasurement() {
+        var metric = Metric(id: UUID(), title: "API", measure: "", type: .checkStatus)
+        XCTAssertEqual(clipboard(metric), .text("N/A"))
+        metric.markRefreshFailed()
+        XCTAssertEqual(clipboard(metric), .text("Error"))
+    }
+
     func testClipboardCopiesStatusLabelsInsteadOfTheEmptyResult() {
         let good = Metric(
             id: UUID(),
@@ -290,7 +325,8 @@ final class StaleMetricTests: XCTestCase {
             measure: "",
             type: .checkStatus,
             result: "",
-            resultWithError: false
+            resultWithError: false,
+            updated: Date()
         )
         var bad = good
         bad.resultWithError = true
@@ -306,7 +342,8 @@ final class StaleMetricTests: XCTestCase {
             measure: "",
             type: .json,
             result: "200",
-            rules: ParseRules(type: .equal, value: "200")
+            rules: ParseRules(type: .equal, value: "200"),
+            updated: Date()
         )
         XCTAssertEqual(clipboard(metric), .text("Good"))
     }

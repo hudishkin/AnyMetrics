@@ -52,6 +52,31 @@ final class AuthSessionTests: XCTestCase {
         XCTAssertEqual(transport.requests.first?.url?.host, "127.0.0.1")
     }
 
+    func testOlderBalanceReadCannotUndoARefundRefresh() async throws {
+        let gate = RequestGate()
+        tokens.sessions[APIServer.local.id] = StoredSession(token: "stored", userID: apiUserID)
+        let session = AuthSession(servers: servers, tokens: tokens, transport: gate.send)
+        let first = Task { await session.refreshAccount() }
+        for _ in 0..<100 where gate.requests.isEmpty {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        _ = try XCTUnwrap(gate.requests.first)
+        let second = Task { await session.refreshAccount() }
+        for _ in 0..<100 where gate.requests.count < 2 {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(gate.requests.count, 2)
+        guard gate.requests.count == 2 else { return }
+        let snapshot = apiAccountJSON.replacingOccurrences(of: #""balance":2"#, with: #""balance":0"#)
+        gate.respond(at: 1, 200, apiJSON(apiAccountJSON))
+        let applied = await second.value
+        XCTAssertTrue(applied)
+        gate.respond(200, apiJSON(snapshot))
+        let stale = await first.value
+        XCTAssertFalse(stale)
+        XCTAssertEqual(session.account?.balance, 2)
+    }
+
     func testRestoreClearsAnExpiredToken() async {
         tokens.sessions[APIServer.local.id] = StoredSession(token: "expired", userID: apiUserID)
         transport.responses = [.success((401, apiJSON(#"{"error":{"code":"UNAUTHORIZED","message":"A session token is required."}}"#)))]

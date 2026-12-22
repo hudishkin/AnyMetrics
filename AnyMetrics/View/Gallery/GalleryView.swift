@@ -455,8 +455,10 @@ struct GalleryView: View {
                 galleryGroup: galleryGroup
             )
         }
-        if source == AnalyticsEvents.Source.gallery,
-           let personal = mainState.state.personalMetrics[metric.id] {
+        if source == AnalyticsEvents.Source.custom && storeInPersonal {
+            mainState.trigger(.saveMetricForm(metric))
+        } else if source == AnalyticsEvents.Source.gallery,
+                  let personal = mainState.state.personalMetrics[metric.id] {
             mainState.trigger(.addMetricAndRefresh(personal))
         } else if storeInPersonal || alreadyPersonal {
             mainState.trigger(.addPersonalMetricAndRefresh(metric))

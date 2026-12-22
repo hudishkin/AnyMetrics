@@ -88,6 +88,7 @@
 "metric.analytics.kind.inspiring" = "Inspiring";
 "metric.analytics.kind.negative" = "Negative";
 "metric.analytics.kind.fact" = "Facts";
+"metric.analytics.unclassified" = "Uncategorized";
 "metric.analytics.unsorted" = "These phrases can't be sorted on this device, so the newest come first.";
 "metric.analytics.ranked" = "Ranked phrases";
 "metric.analytics.phrases" = "Phrases";
@@ -226,6 +227,20 @@
 "addmetric.section.result" = "Result";
 
 
+"addmetric.field.interval-seconds" = "%d sec";
+"addmetric.field.pipeline" = "Automatic transformations";
+"addmetric.field.manual-path" = "Switch to manual path";
+"addmetric.field.unverified" = "No response to verify this rule. The metric will be saved without a new measurement.";
+"addmetric.field.required-title" = "Enter a name for the widget list.";
+"addmetric.field.missing-path" = "The selected field is missing from this response.";
+"addmetric.field.scalar" = "The entire response is the value.";
+"addmetric.field.comparison-operand" = "Value to compare";
+"addmetric.field.header-conflict" = "A header with this name already exists. Edit it or choose another name.";
+"addmetric.field.request-warning" = "This request will run now and on every refresh. Only use endpoints that are safe to call repeatedly.";
+"addmetric.field.head-info" = "HEAD returns no body. Select HTTP status or change the method.";
+"addmetric.field.unsupported-response" = "The response is empty or does not match the selected format.";
+"addmetric.design.image-loading" = "Loading image…";
+"addmetric.design.style-loading" = "Importing style…";
 "addmetric.button.add" = "Add metric";
 "addmetric.button.add-http-header" = "Add Header";
 "addmetric.button.make-request" = "Make request";
@@ -570,11 +585,20 @@
 // MARK: - Generate
 
 "generate.title" = "Generate";
-"generate.greeting" = "I'll find the data you want to see and keep an eye on updates.";
+"generate.greeting" = "What would you like to track? Describe a metric or pick an example below.";
 "generate.examples" = "Metric examples";
 "generate.placeholder" = "Describe your metric";
-"generate.waiting" = "One moment…";
-"generate.searching" = "Researching…";
+"generate.waiting" = "Sending your request…";
+"generate.searching" = "Looking for a data source…";
+"generate.refund" = "%@ refunded";
+"generate.edit-prompt" = "Edit request";
+"generate.edit-greeting" = "What would you like to change about this metric?";
+"generate.cancelling" = "Cancelling your request…";
+"generate.cancel-message" = "This will stop the search. Generations already spent won’t be refunded.";
+"generate.load-failed" = "Couldn’t load the result. Check your connection and try again.";
+"generate.loading" = "Loading your request…";
+"generate.choose-option" = "Choose one of the options";
+"generate.reconnecting" = "Couldn’t get the latest status. Trying again…";
 "generate.status.finding" = "Finding a data source";
 "generate.status.checking" = "Checking the data";
 "generate.status.creating" = "Creating your metric";

@@ -17,6 +17,9 @@ final class MetricAnalyticsTests: XCTestCase {
         assertNumber("1,234.50", 1234.5)
         assertNumber("1.234,56", 1234.56)
         assertNumber("1,234", 1234)
+        assertNumber("1.234", 1.234)
+        assertNumber("-1.234", -1.234)
+        assertNumber("1.234.567", 1234567)
         assertNumber("12,5", 12.5)
         assertNumber("0,999", 0.999)
         assertNumber("$12", 12)
@@ -26,6 +29,21 @@ final class MetricAnalyticsTests: XCTestCase {
         XCTAssertNil(MetricAnalytics.parseNumber("12 items"))
         XCTAssertNil(MetricAnalytics.parseNumber(""))
         XCTAssertNil(MetricAnalytics.parseNumber("1,23,456"))
+    }
+
+    func testCapturedNumberTakesPrecedenceOverAmbiguousFormattedText() throws {
+        let reading = MetricHistorySample(at: sample("1", day: 25).at, kind: .content, value: "1,234", numericValue: 1.234)
+        let saved = try JSONEncoder().encode(reading)
+        let restored = try JSONDecoder().decode(MetricHistorySample.self, from: saved)
+        let report = try numeric([restored])
+        XCTAssertEqual(report.current, 1.234, accuracy: 0.000001)
+    }
+
+    func testThreeFractionalDigitsStayDecimalInEveryStatistic() throws {
+        let report = try numeric([sample("1.234", day: 25)])
+        for value in [report.current, report.minimum, report.maximum, report.average] {
+            XCTAssertEqual(value, 1.234, accuracy: 0.000001)
+        }
     }
 
     func testNumericChartUsesLastValueOfTheDayAndCarriesGaps() throws {
@@ -122,6 +140,16 @@ final class MetricAnalyticsTests: XCTestCase {
         XCTAssertEqual(report.ranked.map(\.kind), [.inspiring, .fact])
         XCTAssertEqual(report.ranked.first?.text, "sunshine")
         XCTAssertTrue(report.classified)
+    }
+
+    func testPartialClassificationKeepsAllPhrases() throws {
+        let report = try text([sample("rain", day: 21), sample("sunshine", day: 25)]) { phrase in
+            phrase == "sunshine" ? MetricPhraseClass(kind: .inspiring, distance: 0.2) : nil
+        }
+        XCTAssertTrue(report.classified)
+        XCTAssertEqual(report.groups.map(\.kind), [.inspiring, nil])
+        XCTAssertEqual(report.groups.flatMap(\.phrases).map(\.text), ["sunshine", "rain"])
+        XCTAssertEqual(report.groups.flatMap(\.phrases).count, report.distinctCount)
     }
 
     func testUnclassifiedPhrasesStayNewestFirst() throws {
@@ -241,7 +269,7 @@ final class MetricAnalyticsTests: XCTestCase {
     private func build(
         _ samples: [MetricHistorySample],
         period: MetricAnalyticsPeriod = .week,
-        classify: @escaping (String) -> MetricPhraseClass? = { _ in nil }
+        classify: @escaping @Sendable (String) -> MetricPhraseClass? = { _ in nil }
     ) -> MetricAnalyticsSnapshot {
         MetricAnalytics.build(
             samples: samples,
@@ -263,7 +291,7 @@ final class MetricAnalyticsTests: XCTestCase {
 
     private func text(
         _ samples: [MetricHistorySample],
-        classify: @escaping (String) -> MetricPhraseClass?
+        classify: @escaping @Sendable (String) -> MetricPhraseClass?
     ) throws -> MetricTextReport {
         let snapshot = build(samples, classify: classify)
         guard case .text(let report) = snapshot.content else {

@@ -29,7 +29,17 @@ extension MetricItemImportData: Codable {
         try container.encodeIfPresent(author, forKey: .author)
         try container.encodeIfPresent(created, forKey: .created)
         try container.encodeIfPresent(includes, forKey: .includes)
-        try container.encode(payload, forKey: .payload)
+        if includes?.request == false, let payload {
+            // These three neutral fields are required by the Metric decoder.
+            var style = container.nestedContainer(keyedBy: Metric.CodingKeys.self, forKey: .payload)
+            try style.encode(payload.title, forKey: .title)
+            try style.encode(payload.measure, forKey: .measure)
+            try style.encode(payload.type, forKey: .type)
+            try style.encodeIfPresent(payload.widgetDesign, forKey: .widgetDesign)
+            try style.encodeIfPresent(payload.widgetAppearance, forKey: .widgetAppearance)
+        } else {
+            try container.encode(payload, forKey: .payload)
+        }
     }
 
 }

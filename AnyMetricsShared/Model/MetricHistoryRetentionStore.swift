@@ -39,7 +39,7 @@ public final class MetricHistoryRetentionStore: @unchecked Sendable {
         if applyToAll {
             return globalDays
         }
-        return overrides[metricId.uuidString] ?? Self.freeDays
+        return overrides[metricId.uuidString] ?? globalDays
     }
 
     /// Calendar cutoff in days, or `nil` when unlimited.
@@ -50,7 +50,6 @@ public final class MetricHistoryRetentionStore: @unchecked Sendable {
 
     public func save(days: Int, applyToAll: Bool, metricId: UUID) {
         let clamped = Self.clamped(days)
-        self.applyToAll = applyToAll
         if applyToAll {
             globalDays = clamped
             overrides = [:]
@@ -59,6 +58,7 @@ public final class MetricHistoryRetentionStore: @unchecked Sendable {
             map[metricId.uuidString] = clamped
             overrides = map
         }
+        self.applyToAll = applyToAll
     }
 
     public func removeOverride(for metricId: UUID) {

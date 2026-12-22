@@ -41,6 +41,9 @@ extension MainView {
             case .addOnboardingWidget(let metric):
                 let isNew = metricStore.metrics[metric.id] == nil
                 let metric = StarterMetric.installIfNeeded(metric, in: metricStore)
+                if metric.refreshFailed {
+                    metricStore.deferWidgetFetchAfterFormSave(id: metric.id)
+                }
                 if isNew {
                     AnalyticsEvents.metricAdded(
                         source: AnalyticsEvents.Source.onboarding,
@@ -62,7 +65,7 @@ extension MainView {
                             offerSecondMetric: self.metricStore.metrics.count == 1
                         )
                     )
-                    if !metric.hasResult {
+                    if !metric.hasResult && metric.updated == nil && !metric.refreshFailed {
                         self.refreshStoredMetric(id: metric.id, updater: updater)
                     }
                 }
@@ -113,10 +116,23 @@ extension MainView {
             case .addPersonalMetricAndRefresh(let metric):
                 install(metric, refresh: true, rememberInPersonal: true, updater: updater)
 
+            case .saveMetricForm(let metric, let themeOnly):
+                var saved = metric
+                // A background refresh may have completed while the theme sheet was open.
+                if themeOnly, let latest = metricStore.metrics[metric.id] {
+                    saved = latest
+                    saved.title = metric.title
+                    saved.measure = metric.measure
+                    saved.widgetAppearance = metric.widgetAppearance
+                    saved.widgetDesign = metric.widgetDesign
+                }
+                metricStore.deferWidgetFetchAfterFormSave(id: saved.id)
+                install(saved, refresh: false, rememberInPersonal: true, recordHistory: !themeOnly, updater: updater)
+
             case .removeMetric(let id):
                 if personalMetricStore.metrics[id] != nil {
                     if let current = metricStore.metrics[id] {
-                        personalMetricStore.addMetric(metric: current)
+                        personalMetricStore.addMetric(metric: current, recordHistory: false)
                     }
                     metricStore.removeFromLibrary(id: id)
                 } else {
@@ -143,7 +159,7 @@ extension MainView {
                 migratePersonalCatalogIfNeeded(updater: updater)
             case .duplicateMetric(let metric):
                 let copy = metric.duplicated()
-                personalMetricStore.addMetric(metric: copy)
+                personalMetricStore.addMetric(metric: copy, recordHistory: false)
                 metricStore.addMetric(metric: copy)
                 AnalyticsEvents.metricAdded(
                     source: AnalyticsEvents.Source.duplicate,
@@ -169,7 +185,7 @@ extension MainView {
                             WidgetCenter.shared.reloadAllTimelines()
                         }
                         AnalyticsEvents.metricRefreshed(success: error == nil, error: error)
-                        if let error, saved.refreshFailed {
+                        if let error, saved.refreshFailed, self.metricStore.metrics[id] != nil {
                             self.notifications.send(.error(Self.refreshErrorMessage(metric: saved, error: error)))
                         }
                     }
@@ -181,21 +197,22 @@ extension MainView {
             _ metric: Metric,
             refresh: Bool,
             rememberInPersonal: Bool,
+            recordHistory: Bool = true,
             updater: @escaping StateUpdater<S>
         ) {
             let isNewToDashboard = metricStore.metrics[metric.id] == nil
             let isFirstSave = isNewToDashboard && personalMetricStore.metrics[metric.id] == nil
             if let existing = metricStore.metrics[metric.id],
                MetricHistoryStore.shouldReset(existing: existing, incoming: metric) {
-                metricStore.history.remove(id: metric.id)
+                metricStore.history.clear(id: metric.id)
             }
             if rememberInPersonal || personalMetricStore.metrics[metric.id] != nil {
-                personalMetricStore.addMetric(metric: metric)
+                personalMetricStore.addMetric(metric: metric, recordHistory: false)
             }
             if !isNewToDashboard {
                 AnalyticsEvents.metricEdited(type: metric.type, resultKind: metric.resultKind)
             }
-            metricStore.addMetric(metric: metric)
+            metricStore.addMetric(metric: metric, recordHistory: recordHistory && !refresh)
             AnalyticsEvents.syncLibrary(metricStore.metrics)
             let metricID = metric.id
             Task { @MainActor in
@@ -290,7 +307,7 @@ extension MainView {
                     }
                     WidgetCenter.shared.reloadAllTimelines()
                 }
-                if let error, saved.refreshFailed {
+                if let error, saved.refreshFailed, self.metricStore.metrics[id] != nil {
                     self.notifications.send(.error(Self.refreshErrorMessage(metric: saved, error: error)))
                 }
             }
@@ -346,6 +363,7 @@ extension MainView {
                 switch result {
                 case .result(let value):
                     metric.apply(parseResult: value)
+                    if metric.refreshFailed { error = FetcherError.invalidData }
                 case .error(let fetchError):
                     metric.markRefreshFailed()
                     error = fetchError

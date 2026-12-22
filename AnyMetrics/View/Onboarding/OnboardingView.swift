@@ -156,7 +156,7 @@ struct OnboardingView: View {
                     Color(uiColor: .systemGray5)
                     if previewFailed && !isLoadingPreview {
                         Button {
-                            loadPreview()
+                            loadPreview(retry: true)
                         } label: {
                             Label(AnyMetricsStrings.Onboarding.previewRetry, systemImage: "arrow.clockwise")
                                 .font(.footnote)
@@ -260,9 +260,14 @@ struct OnboardingView: View {
         loadPreview()
     }
 
-    private func loadPreview() {
+    private func loadPreview(retry: Bool = false) {
         previewTask?.cancel()
         let metric = selectedMetric
+        guard retry || (!metric.isReadyForWidgetDisplay() && !metric.refreshFailed) else {
+            isLoadingPreview = false
+            previewFailed = metric.refreshFailed
+            return
+        }
         isLoadingPreview = true
         previewFailed = false
         previewTask = Task { @MainActor in

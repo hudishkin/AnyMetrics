@@ -28,6 +28,10 @@ private struct RequiresProModifier: ViewModifier {
     @State
     private var showTopUp = false
     @State
+    private var checkingAccount = false
+    @State
+    private var retrying = false
+    @State
     private var pending = false
 
     private var isPro: Bool {
@@ -40,6 +44,34 @@ private struct RequiresProModifier: ViewModifier {
                 guard isRequested else { return }
                 requested = false
                 begin()
+            }
+            .sheet(isPresented: $checkingAccount, onDismiss: finishAccountCheck) {
+                VStack(spacing: 20) {
+                    if session.isReady && session.hasSession && session.account == nil && !retrying {
+                        Text(AnyMetricsStrings.Profile.loadFailed)
+                        Button(AnyMetricsStrings.Profile.retry) {
+                            retrying = true
+                        }
+                    } else {
+                        ProgressView()
+                    }
+                    Button(AnyMetricsStrings.Common.close, role: .cancel) {
+                        pending = false
+                        checkingAccount = false
+                    }
+                }
+                .presentationDetents([.height(220)])
+                .task(id: retrying) {
+                    guard retrying else { return }
+                    await session.restore()
+                    retrying = false
+                }
+                .onChange(of: accountResolved) { resolved in
+                    if resolved { checkingAccount = false }
+                }
+                .onAppear {
+                    if accountResolved { checkingAccount = false }
+                }
             }
             .sheet(isPresented: $showSignIn, onDismiss: finishSignIn) {
                 ProfileView(dismissOnSignIn: true)
@@ -55,28 +87,42 @@ private struct RequiresProModifier: ViewModifier {
             }
     }
 
+    private var accountResolved: Bool {
+        !session.hasSession || session.account != nil
+    }
+
     private func begin() {
-        // Keychain (`hasSession`), not `isSignedIn` — latter lags until restore().
-        if session.hasSession, isPro {
-            action()
-            return
-        }
-        AnalyticsEvents.proFeatureLockedTapped(feature: source)
         pending = true
-        if !session.hasSession {
-            showSignIn = true
+        if !accountResolved {
+            checkingAccount = true
+        } else if isPro && session.hasSession {
+            complete()
         } else {
-            showTopUp = true
+            AnalyticsEvents.proFeatureLockedTapped(feature: source)
+            if session.hasSession {
+                showTopUp = true
+            } else {
+                showSignIn = true
+            }
         }
     }
 
-    private func finishSignIn() {
-        guard pending else { return }
-        guard session.hasSession else {
+    private func finishAccountCheck() {
+        guard pending, accountResolved else {
             pending = false
             return
         }
-        if isPro {
+        begin()
+    }
+
+    private func finishSignIn() {
+        guard pending, session.hasSession else {
+            pending = false
+            return
+        }
+        if session.account == nil {
+            checkingAccount = true
+        } else if isPro {
             complete()
         } else {
             showTopUp = true

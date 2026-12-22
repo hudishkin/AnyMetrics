@@ -142,7 +142,7 @@ struct MetricView: View {
     @State private var pendingAction: PendingAction?
 
     private enum PendingAction {
-        case editWithAI, editRequest, editTheme, duplicate, share, export, delete, history, analytics
+        case refresh, editWithAI, editRequest, editTheme, duplicate, share, export, delete, history, analytics
     }
 
     var keepsInPersonalCatalog = false
@@ -170,10 +170,7 @@ struct MetricView: View {
         .accessibilityIdentifier("dashboard.metric.\(metric.id.uuidString.lowercased())")
         .sheet(isPresented: $showActionMenu, onDismiss: performPendingAction) {
             MetricActionsMenuView(
-                onRefresh: {
-                    showActionMenu = false
-                    refreshMetric?(metric.id)
-                },
+                onRefresh: { queueAction(.refresh) },
                 onHistory: { queueAction(.history) },
                 onAnalytics: { queueAction(.analytics) },
                 onCopyValue: {
@@ -297,6 +294,8 @@ struct MetricView: View {
 
     private func performPendingAction() {
         switch pendingAction {
+        case .refresh:
+            refreshMetric?(metric.id)
         case .editWithAI:
             editWithAI?(metric)
         case .editRequest:

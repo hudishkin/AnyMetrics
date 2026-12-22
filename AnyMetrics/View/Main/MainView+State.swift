@@ -16,6 +16,7 @@ extension MainView {
         case addMetric(Metric)
         case addMetricAndRefresh(Metric)
         case addPersonalMetricAndRefresh(Metric)
+        case saveMetricForm(Metric, themeOnly: Bool = false)
         case removeMetric(UUID)
         case deletePersonalMetric(UUID)
         case migratePersonalCatalog

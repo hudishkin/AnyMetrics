@@ -101,6 +101,15 @@ public struct MetricTextReport: Equatable, Sendable {
     public let distinctCount: Int
     public let sampleCount: Int
     public let classified: Bool
+
+    /// Includes the unclassified group when only part of the list could be ranked.
+    public var groups: [(kind: MetricPhraseKind?, phrases: [MetricRankedPhrase])] {
+        let kinds = MetricPhraseKind.allCases.map(Optional.some) + [nil]
+        return kinds.compactMap { kind in
+            let phrases = ranked.filter { $0.kind == kind }
+            return phrases.isEmpty ? nil : (kind, phrases)
+        }
+    }
 }
 
 public struct MetricCategoricalDay: Equatable, Identifiable, Sendable {
@@ -299,7 +308,7 @@ public enum MetricTextRanker {
 
 public enum MetricAnalytics {
     /// Parses a stored metric value. Grouping spaces and currency marks are ignored.
-    /// A single group of exactly three digits is a thousands separator (`1,234` → 1234),
+    /// A single dot is decimal. A comma followed by three digits groups thousands (`1,234` → 1234),
     /// except after a leading zero (`0,999` → 0.999). Other single separators are decimal marks.
     public static func parseNumber(_ raw: String) -> Double? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -435,12 +444,12 @@ public enum MetricAnalytics {
         return fraction.isEmpty ? integer : integer + "." + fraction
     }
 
-    /// One separator character. Three-digit groups are thousands; anything else is a decimal mark.
+    /// A single dot is the JSON decimal separator, even with three fractional digits.
     private static func collapsing(_ body: String, separator: Character) -> String? {
         let parts = body.split(separator: separator, omittingEmptySubsequences: false).map(String.init)
         guard parts.count > 1, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return nil }
         if parts.count == 2 {
-            if parts[1].count == 3, parts[0] != "0" {
+            if separator == ",", parts[1].count == 3, parts[0] != "0" {
                 return parts.joined()
             }
             return parts[0] + "." + parts[1]

@@ -54,7 +54,7 @@ extension MetricAnalyticsView {
             history: MetricHistoryStore,
             period: MetricAnalyticsPeriod
         ) -> MetricAnalyticsSnapshot {
-            history.seedCurrentValue(metric)
+            history.invalidateCache(for: metric.id)
             let samples = history.days(for: metric.id).flatMap(\.samples)
             return MetricAnalytics.build(
                 samples: samples,

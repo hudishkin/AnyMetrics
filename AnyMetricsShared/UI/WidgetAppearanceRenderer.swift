@@ -1,6 +1,61 @@
 import SwiftUI
 import UIKit
 
+public extension WidgetElementSpec {
+    func resolvedFontDesign(for metric: Metric, palette: MetricWidgetPalette) -> WidgetFontDesign {
+        if let fontDesign { return fontDesign }
+        guard kind == .value else { return .system }
+        if metric.type == .checkStatus || ((metric.rules?.type ?? .none) != .none) { return .rounded }
+        return palette.widgetValue(for: metric).count >= 15 ? .system : .rounded
+    }
+}
+
+private extension MetricWidgetPalette {
+    func widgetValue(for metric: Metric) -> String {
+        let value = MetricDisplayHelpers.valueString(
+            for: metric,
+            goodLabel: statusGoodLabel,
+            badLabel: statusBadLabel,
+            emptyLabel: emptyLabel,
+            errorLabel: errorLabel
+        )
+        guard MetricDisplayHelpers.showsStaleValue(for: metric) else { return value }
+        return "\(value) · \(MetricDisplayHelpers.staleMark())"
+    }
+}
+
+public extension WidgetAdaptiveColor {
+    func resolvedColor(for metric: Metric, fill: WidgetBackgroundFill, palette: MetricWidgetPalette) -> Color {
+        // The default fill is always a dark gradient, in both color schemes.
+        let onStatusGradient = fill == .statusGradient
+
+        switch self {
+        case .primary:
+            return Color.primary
+        case .secondary:
+            return Color.secondary
+        case .palettePrimary:
+            if onStatusGradient { return Color.white.opacity(0.85) }
+            return palette.textColor
+        case .paletteSecondary:
+            if onStatusGradient { return Color.white.opacity(0.65) }
+            return palette.secondaryText
+        case .onPastelSecondary:
+            if onStatusGradient { return Color.white.opacity(0.65) }
+            return Color(white: 0.32)
+        case .value:
+            // Good / Bad is carried by the fill itself.
+            if onStatusGradient { return .white }
+            if metric.type == .checkStatus || ((metric.rules?.type ?? .none) != .none) {
+                if metric.updated == nil { return metric.refreshFailed ? palette.textErrorColor : palette.textColor }
+                return metric.resultWithError ? palette.textErrorColor : palette.textSuccessColor
+            }
+            if fill == .system { return Color.primary }
+            return palette.textColor
+        }
+    }
+}
+
 public struct WidgetAppearanceRenderer: View {
     public let metric: Metric
     public let appearance: WidgetSizeAppearance
@@ -248,8 +303,7 @@ public struct WidgetAppearanceRenderer: View {
                             .minimumScaleFactor(minimumScaleFactor(for: element.kind, text: text))
                             .multilineTextAlignment(textAlignment(element.alignment))
                             // Hug content, but never wider than the layout slot.
-                            .frame(maxWidth: slotW, alignment: frameAlignment(element.alignment))
-                            .fixedSize(horizontal: true, vertical: true)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(editPad)
@@ -340,15 +394,7 @@ public struct WidgetAppearanceRenderer: View {
         case .title:
             return metric.title.isEmpty ? "—" : metric.title
         case .value:
-            let value = MetricDisplayHelpers.valueString(
-                for: metric,
-                goodLabel: palette.statusGoodLabel,
-                badLabel: palette.statusBadLabel,
-                emptyLabel: palette.emptyLabel,
-                errorLabel: palette.errorLabel
-            )
-            guard MetricDisplayHelpers.showsStaleValue(for: metric) else { return value }
-            return "\(value) · \(MetricDisplayHelpers.staleMark())"
+            return palette.widgetValue(for: metric)
         case .measure:
             return metric.measure.isEmpty ? "—" : metric.measure
         case .updated:
@@ -360,7 +406,7 @@ public struct WidgetAppearanceRenderer: View {
 
     private func font(for element: WidgetElementSpec, text: String) -> Font {
         let scale = CGFloat(element.resolvedFontScale)
-        let design = resolvedDesign(for: element, text: text)
+        let design = systemDesign(element.resolvedFontDesign(for: metric, palette: palette))
         switch element.kind {
         case .title:
             let base: CGFloat = sizeKey == .medium ? 14 : 13
@@ -371,18 +417,6 @@ public struct WidgetAppearanceRenderer: View {
             return .system(size: 11 * scale, weight: .medium, design: design)
         case .value:
             return valueFont(for: text, scale: scale, design: design)
-        }
-    }
-
-    private func resolvedDesign(for element: WidgetElementSpec, text: String) -> Font.Design {
-        if let fontDesign = element.fontDesign {
-            return systemDesign(fontDesign)
-        }
-        switch element.kind {
-        case .value:
-            return valueDesign(for: text)
-        case .title, .measure, .updated:
-            return .default
         }
     }
 
@@ -417,12 +451,6 @@ public struct WidgetAppearanceRenderer: View {
         let size = base * scale
         return .system(size: size, weight: size < 22 ? .medium : .bold, design: design)
             .monospacedDigit()
-    }
-
-    /// Short values are rounded counters. Long prose (quotes) uses the system face so more words fit on a line.
-    private func valueDesign(for text: String) -> Font.Design {
-        if isStatusMetric { return .rounded }
-        return text.count >= 15 ? .default : .rounded
     }
 
     private func lineLimit(for kind: WidgetElementKind) -> Int {
@@ -481,36 +509,7 @@ public struct WidgetAppearanceRenderer: View {
             let hex = colorScheme == .dark ? dark : light
             return Color(hex: hex) ?? palette.textColor
         case .adaptive(let token):
-            return adaptiveColor(token, for: kind)
-        }
-    }
-
-    private func adaptiveColor(_ token: WidgetAdaptiveColor, for kind: WidgetElementKind) -> Color {
-        // The default fill is always a dark gradient, in both color schemes.
-        let onStatusGradient = appearance.background.fill == .statusGradient
-
-        switch token {
-        case .primary:
-            return Color.primary
-        case .secondary:
-            return Color.secondary
-        case .palettePrimary:
-            if onStatusGradient { return Color.white.opacity(0.85) }
-            return palette.textColor
-        case .paletteSecondary:
-            if onStatusGradient { return Color.white.opacity(0.65) }
-            return palette.secondaryText
-        case .onPastelSecondary:
-            if onStatusGradient { return Color.white.opacity(0.65) }
-            return Color(white: 0.32)
-        case .value:
-            // Good / Bad is carried by the fill itself.
-            if onStatusGradient { return .white }
-            if isStatusMetric {
-                return metric.resultWithError ? palette.textErrorColor : palette.textSuccessColor
-            }
-            if appearance.background.fill == .system { return Color.primary }
-            return palette.textColor
+            return token.resolvedColor(for: metric, fill: appearance.background.fill, palette: palette)
         }
     }
 
@@ -725,6 +724,7 @@ private struct CanvasEditGestureModifier: ViewModifier {
 
     @State private var activeKind: WidgetElementKind?
     @State private var draggingBackground = false
+    @State private var hasMoved = false
 
     func body(content: Content) -> some View {
         if isEditing {
@@ -742,6 +742,9 @@ private struct CanvasEditGestureModifier: ViewModifier {
                                 onSelect(selectedKind)
                             }
                         }
+                        let delta = value.translation
+                        guard hasMoved || hypot(delta.width, delta.height) >= 3 else { return }
+                        hasMoved = true
                         if draggingBackground {
                             onBackgroundDrag(value.translation)
                         } else if let activeKind {
@@ -749,13 +752,17 @@ private struct CanvasEditGestureModifier: ViewModifier {
                         }
                     }
                     .onEnded { _ in
+                        defer {
+                            activeKind = nil
+                            draggingBackground = false
+                            hasMoved = false
+                        }
+                        guard hasMoved else { return }
                         if draggingBackground {
                             onBackgroundDragEnd()
                         } else if let activeKind {
                             onDragEnd(activeKind)
                         }
-                        activeKind = nil
-                        draggingBackground = false
                     }
             )
         } else {
@@ -820,21 +827,25 @@ enum WidgetStatusGradients {
             && metric.resultKind != .image && !hasStatus
 
         if hasStatus {
+            if metric.updated == nil { return autoPalettes[automaticPaletteIndex(for: metric)] }
             return metric.resultWithError ? bad : good
         }
         if showsError { return bad }
-        return autoPalette(for: metric.id)
+        return autoPalettes[automaticPaletteIndex(for: metric)]
     }
 
     /// Same id keeps the same background across launches (FNV-1a over the UUID bytes).
-    private static func autoPalette(for id: UUID) -> Palette {
-        let uuid = id.uuid
+    static func automaticPaletteIndex(for metric: Metric) -> Int {
+        if let index = metric.widgetAppearance?.automaticPaletteIndex, autoPalettes.indices.contains(index) {
+            return index
+        }
+        let uuid = metric.id.uuid
         let bytes: [UInt8] = [
             uuid.0, uuid.1, uuid.2, uuid.3, uuid.4, uuid.5, uuid.6, uuid.7,
             uuid.8, uuid.9, uuid.10, uuid.11, uuid.12, uuid.13, uuid.14, uuid.15
         ]
         let hash = bytes.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
-        return autoPalettes[Int(hash % UInt32(autoPalettes.count))]
+        return Int(hash % UInt32(autoPalettes.count))
     }
 
     /// Gallery gradients whose corners stay dark under the leading title and the bottom row.

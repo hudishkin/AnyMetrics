@@ -52,22 +52,34 @@ struct MetricItemImportData {
     }
 
     static func exportData(for metric: Metric, options: MetricExportOptions = .default) throws -> MetricItemImportData {
-        var sanitized = metric
+        let includes = MetricExportIncludes(
+            request: options.includeRequest && metric.request != nil,
+            widgetStyle: options.includeWidgetStyle
+        )
+        guard includes.request || includes.widgetStyle else { throw MetricExportWriteError.emptySelection }
 
-        sanitized.result = ""
-        sanitized.resultImagePath = nil
-        sanitized.resultWithError = false
-        sanitized.refreshFailed = false
-
-        if !options.includeRequest {
-            sanitized.request = nil
-        } else if !options.includeHeaders, var request = sanitized.request {
-            request.headers = [:]
-            sanitized.request = request
+        var sanitized: Metric
+        if includes.request {
+            sanitized = metric
+            sanitized.result = ""
+            sanitized.resultImagePath = nil
+            sanitized.resultWithError = false
+            sanitized.refreshFailed = false
+            sanitized.updated = nil
+            if !options.includeHeaders {
+                sanitized.request?.headers = [:]
+            }
+        } else {
+            // Keep the required fields for legacy metric importers independent of the source.
+            sanitized = Metric(id: UUID(), title: "Widget", measure: "", type: .json)
         }
 
-        if options.includeWidgetStyle {
-            let appearance = sanitized.widgetAppearance ?? .preset(sanitized.widgetDesign ?? .default)
+        if includes.widgetStyle {
+            let appearance = metric.resolvedAppearance
+            guard includes.request || !appearance.containsURLImages else {
+                throw WidgetBackgroundStoreError.imageUnavailableForExport
+            }
+            sanitized.widgetDesign = metric.widgetDesign
             sanitized.widgetAppearance = try appearance.preparingForExport()
         } else {
             sanitized.widgetAppearance = nil
@@ -75,12 +87,9 @@ struct MetricItemImportData {
         }
 
         var data = MetricItemImportData()
-        data.author = metric.author
+        data.author = sanitized.author
         data.created = Date()
-        data.includes = MetricExportIncludes(
-            request: options.includeRequest,
-            widgetStyle: options.includeWidgetStyle
-        )
+        data.includes = includes
         data.payload = sanitized
         return data
     }
@@ -112,8 +121,9 @@ struct MetricItemImportData {
             throw MetricExportWriteError.encodingFailed
         }
 
+        guard let payload = exportData.payload else { throw MetricExportWriteError.encodingFailed }
         let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent(fileName(title: metric.title, id: metric.id))
+            .appendingPathComponent(fileName(title: payload.title, id: payload.id))
         do {
             try jsonData.write(to: tempURL, options: .atomic)
         } catch {
@@ -124,6 +134,7 @@ struct MetricItemImportData {
 }
 
 enum MetricExportWriteError: Error {
+    case emptySelection
     case encodingFailed
     case writeFailed
 }

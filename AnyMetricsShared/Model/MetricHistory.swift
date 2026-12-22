@@ -16,16 +16,19 @@ public struct MetricHistorySample: Codable, Equatable, Sendable, Identifiable {
     public let value: String
     /// App Group relative path under metric-results for a frozen image snapshot.
     public let imagePath: String?
+    /// Captured with the reading so a later locale change cannot reinterpret it.
+    public let numericValue: Double?
 
     public var id: String {
         "\(at.timeIntervalSinceReferenceDate)-\(kind.rawValue)-\(value)-\(imagePath ?? "")"
     }
 
-    public init(at: Date, kind: Kind, value: String, imagePath: String? = nil) {
+    public init(at: Date, kind: Kind, value: String, imagePath: String? = nil, numericValue: Double? = nil) {
         self.at = at
         self.kind = kind
         self.value = value
         self.imagePath = imagePath
+        self.numericValue = numericValue?.isFinite == true ? numericValue : nil
     }
 
     public var imageURL: URL? {
@@ -52,9 +55,11 @@ public struct MetricHistorySample: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// Text placed on the pasteboard. Status tokens become the labels the user sees.
-    public func copyText(goodLabel: String, badLabel: String) -> String {
+    public func copyText(goodLabel: String, badLabel: String) -> String? {
         switch kind {
-        case .content, .image:
+        case .image:
+            return nil
+        case .content:
             return value
         case .status:
             return value == Self.statusBad ? badLabel : goodLabel
@@ -143,12 +148,12 @@ public final class MetricHistoryStore: @unchecked Sendable {
         self.init(directoryURL: url, fileManager: fileManager, results: results, retention: retention)
     }
 
-    /// A successful value worth keeping. Failures, empty content, and image metrics without a URL return nil.
+    /// Only completed measurements can be recorded. An image also needs a saved result.
     public static func snapshot(of metric: Metric) -> MetricHistorySample? {
-        guard !metric.refreshFailed else { return nil }
-        let at = metric.updated ?? Date()
+        guard !metric.refreshFailed, let at = metric.updated else { return nil }
         if metric.resultKind == .image {
-            guard let url = metric.request?.url.absoluteString, !url.isEmpty else { return nil }
+            guard metric.resultImagePath?.isEmpty == false,
+                  let url = metric.request?.url.absoluteString, !url.isEmpty else { return nil }
             return MetricHistorySample(at: at, kind: .image, value: url)
         }
         if metric.type == .checkStatus || (metric.rules?.type ?? .none) != .none {
@@ -156,7 +161,15 @@ public final class MetricHistoryStore: @unchecked Sendable {
             return MetricHistorySample(at: at, kind: .status, value: token)
         }
         guard !metric.result.isEmpty else { return nil }
-        return MetricHistorySample(at: at, kind: .content, value: metric.result)
+        let number: Double?
+        if metric.formatter?.format == .currency, MetricAnalytics.parseNumber(metric.result) != nil {
+            let formatter = NumberFormatter()
+            formatter.numberStyle = .decimal
+            number = formatter.number(from: metric.result.trimmingCharacters(in: .whitespacesAndNewlines))?.doubleValue
+        } else {
+            number = Double(metric.result)
+        }
+        return MetricHistorySample(at: at, kind: .content, value: metric.result, numericValue: number)
     }
 
     /// Request, format, rules, type, or result kind changed, so old points describe a different metric.
@@ -165,6 +178,7 @@ public final class MetricHistoryStore: @unchecked Sendable {
         existing.type != incoming.type
             || existing.resultKind != incoming.resultKind
             || existing.valueKind != incoming.valueKind
+            || existing.pipeline != incoming.pipeline
             || !sameRequest(existing.request, incoming.request)
             || !sameRules(existing.rules, incoming.rules)
             || !sameFormatter(existing.formatter, incoming.formatter)
@@ -235,7 +249,7 @@ public final class MetricHistoryStore: @unchecked Sendable {
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
-        for id in metricIds {
+        for id in Set(metricIds) {
             invalidateCache(for: id)
             _ = load(id, now: now, calendar: calendar)
         }
@@ -253,16 +267,17 @@ public final class MetricHistoryStore: @unchecked Sendable {
         appendIfChanged(snapshot, metric: metric, now: now, calendar: calendar)
     }
 
-    /// Writes the value currently shown on the dashboard, even after a failed refresh kept the old result.
-    /// Timestamp is `now` so Today is not empty when the last change was days ago.
+    /// Backfill libraries that predate history. An existing empty file represents
+    /// cleared or expired history and must stay empty until the next measurement.
     public func seedCurrentValue(
         _ metric: Metric,
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
+        invalidateCache(for: metric.id)
+        guard !fileManager.fileExists(atPath: fileURL(metric.id).path) else { return }
         var copy = metric
         copy.refreshFailed = false
-        copy.updated = now
         recordIfChanged(copy, now: now, calendar: calendar)
     }
 
@@ -294,7 +309,11 @@ public final class MetricHistoryStore: @unchecked Sendable {
             }
             var toStore = snapshot
             if snapshot.kind == .image {
-                toStore = attachImageSnapshot(snapshot, from: metric)
+                guard let frozen = attachImageSnapshot(snapshot, from: metric) else {
+                    deleteOrphanedImages(previous: previousPaths, current: samples)
+                    return
+                }
+                toStore = frozen
             }
             samples.append(toStore)
             samples = Self.pruned(samples, retentionDays: limit, now: now, calendar: calendar)
@@ -335,12 +354,12 @@ public final class MetricHistoryStore: @unchecked Sendable {
         )
     }
 
-    private func attachImageSnapshot(_ sample: MetricHistorySample, from metric: Metric) -> MetricHistorySample {
+    private func attachImageSnapshot(_ sample: MetricHistorySample, from metric: Metric) -> MetricHistorySample? {
         guard let path = metric.resultImagePath,
               let data = results.loadData(relativePath: path),
               let saved = try? results.saveHistoryCopy(data: data, metricId: metric.id, at: sample.at)
         else {
-            return sample
+            return nil
         }
         return MetricHistorySample(at: sample.at, kind: .image, value: sample.value, imagePath: saved)
     }
@@ -451,6 +470,13 @@ public final class MetricHistoryStore: @unchecked Sendable {
         }
     }
 
+    public func clear(id: UUID) {
+        update(id) { samples in
+            deleteOrphanedImages(previous: Set(samples.compactMap(\.imagePath)), current: [])
+            samples.removeAll()
+        }
+    }
+
     public func remove(id: UUID) {
         let samples = read(fileURL(id))
         for path in samples.compactMap(\.imagePath) {
@@ -483,7 +509,8 @@ public final class MetricHistoryStore: @unchecked Sendable {
         return kept
     }
 
-    private func invalidateCache(for id: UUID) {
+    /// Read changes written by another store (including the widget extension).
+    public func invalidateCache(for id: UUID) {
         cacheLock.lock()
         samplesCache[id] = nil
         cacheLock.unlock()
@@ -514,10 +541,6 @@ public final class MetricHistoryStore: @unchecked Sendable {
     }
 
     private func write(_ samples: [MetricHistorySample], to url: URL) {
-        if samples.isEmpty {
-            try? fileManager.removeItem(at: url)
-            return
-        }
         guard let data = try? encoder.encode(samples) else { return }
         try? data.write(to: url, options: .atomic)
     }

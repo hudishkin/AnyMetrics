@@ -22,7 +22,7 @@ struct EditMetricView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             MetricFormView(
                 allowDismissed: $allowDismissed,
                 metric: metric,
@@ -45,7 +45,7 @@ struct EditMetricView: View {
 #if DEBUG
 struct EditMetricView_Previews: PreviewProvider {
     static var previews: some View {
-        NavigationView {
+        NavigationStack {
             EditMetricView(
                 metric: Mocks.getMockMetric(
                     title: "Preview",

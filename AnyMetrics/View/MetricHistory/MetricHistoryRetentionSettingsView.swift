@@ -29,11 +29,7 @@ struct MetricHistoryRetentionSettingsView: View {
     @State
     private var applyToAll: Bool
     @State
-    private var showSignIn = false
-    @State
-    private var showTopUp = false
-    @State
-    private var pendingCommit = false
+    private var requestProAccess = false
 
     init(
         metricId: UUID,
@@ -66,8 +62,8 @@ struct MetricHistoryRetentionSettingsView: View {
     }
 
     /// Free tier is 7 days; longer retention needs Pro. Signed-in Pro always gets Save.
-    private var canSaveWithoutPaywall: Bool {
-        isPro || !MetricHistoryRetentionStore.requiresPro(dayValue)
+    private var showsSaveButton: Bool {
+        isPro || !MetricHistoryRetentionStore.requiresPro(dayValue) || (session.hasSession && session.account == nil)
     }
 
     var body: some View {
@@ -102,14 +98,14 @@ struct MetricHistoryRetentionSettingsView: View {
 
                 Section {
                     PrimaryActionButton(
-                        title: canSaveWithoutPaywall
+                        title: showsSaveButton
                             ? AnyMetricsStrings.Common.save
                             : AnyMetricsStrings.Profile.unlockPro
                     ) {
-                        if canSaveWithoutPaywall {
-                            commitIfAllowed()
+                        if MetricHistoryRetentionStore.requiresPro(dayValue) {
+                            requestProAccess = true
                         } else {
-                            beginUnlockFlow()
+                            commit()
                         }
                     }
                 }
@@ -128,36 +124,8 @@ struct MetricHistoryRetentionSettingsView: View {
             }
         }
         .navigationViewStyle(.stack)
-        .sheet(isPresented: $showSignIn, onDismiss: finishSignIn) {
-            ProfileView(dismissOnSignIn: true)
-        }
-        .sheet(isPresented: $showTopUp, onDismiss: finishTopUp) {
-            NavigationStack {
-                TopUpView(
-                    balance: session.account?.balance ?? 0,
-                    paid: session.account?.paid ?? false,
-                    mode: .subscription,
-                    showsModePicker: false,
-                    source: AnalyticsEvents.PaywallSource.historyRetention,
-                    onPurchased: {
-                        showTopUp = false
-                    }
-                )
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            ImpactHelper.impactButton()
-                            showTopUp = false
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(Constants.textColor)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(AnyMetricsStrings.Common.close)
-                    }
-                }
-            }
+        .requiresPro($requestProAccess, source: AnalyticsEvents.PaywallSource.historyRetention) {
+            commit()
         }
     }
 
@@ -168,60 +136,10 @@ struct MetricHistoryRetentionSettingsView: View {
         return AnyMetricsStrings.Metric.History.Retention.days("\(dayValue)")
     }
 
-    private func beginUnlockFlow() {
-        pendingCommit = true
-        guard session.isSignedIn else {
-            AnalyticsEvents.proFeatureLockedTapped(feature: AnalyticsEvents.ProFeature.historyRetention)
-            showSignIn = true
-            return
-        }
-        guard isPro else {
-            AnalyticsEvents.proFeatureLockedTapped(feature: AnalyticsEvents.ProFeature.historyRetention)
-            showTopUp = true
-            return
-        }
-        commitIfAllowed()
-    }
-
-    private func finishSignIn() {
-        guard pendingCommit else { return }
-        guard session.isSignedIn else {
-            pendingCommit = false
-            return
-        }
-        if isPro {
-            commitIfAllowed()
-        } else {
-            showTopUp = true
-        }
-    }
-
-    private func finishTopUp() {
-        guard pendingCommit else { return }
-        guard isPro else {
-            pendingCommit = false
-            return
-        }
-        commitIfAllowed()
-    }
-
-    private func commitIfAllowed() {
-        if MetricHistoryRetentionStore.requiresPro(dayValue) {
-            guard session.isSignedIn else {
-                beginUnlockFlow()
-                return
-            }
-            guard isPro else {
-                pendingCommit = true
-                AnalyticsEvents.proFeatureLockedTapped(feature: AnalyticsEvents.ProFeature.historyRetention)
-                showTopUp = true
-                return
-            }
-        }
+    private func commit() {
         retention.save(days: dayValue, applyToAll: applyToAll, metricId: metricId)
         let ids = applyToAll ? allMetricIds() : [metricId]
         history.reapplyRetention(for: ids)
-        pendingCommit = false
         onSaved()
         dismiss()
     }

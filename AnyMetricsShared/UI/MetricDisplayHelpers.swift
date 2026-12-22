@@ -26,6 +26,7 @@ public enum MetricDisplayHelpers {
             return (metric.refreshFailed || metric.resultWithError) ? errorLabel : emptyLabel
         }
         if metric.type == .checkStatus || ((metric.rules?.type ?? .none) != .none) {
+            guard metric.updated != nil else { return metric.refreshFailed ? errorLabel : emptyLabel }
             // Status Bad/Good from last successful evaluation — not from transport failures.
             return metric.resultWithError ? badLabel : goodLabel
         }
@@ -68,7 +69,7 @@ public enum MetricDisplayHelpers {
     public static func showsStaleValue(for metric: Metric) -> Bool {
         guard metric.refreshFailed, metric.resultKind != .image else { return false }
         if metric.type == .checkStatus || ((metric.rules?.type ?? .none) != .none) {
-            return true
+            return metric.updated != nil
         }
         return !metric.result.isEmpty
     }

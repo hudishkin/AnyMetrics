@@ -88,6 +88,7 @@
 "metric.analytics.kind.inspiring" = "Вдохновляющие";
 "metric.analytics.kind.negative" = "Негативные";
 "metric.analytics.kind.fact" = "Факты";
+"metric.analytics.unclassified" = "Без категории";
 "metric.analytics.unsorted" = "На этом устройстве фразы не разобрать, поэтому сначала новые.";
 "metric.analytics.ranked" = "Рейтинг фраз";
 "metric.analytics.phrases" = "Фразы";
@@ -196,8 +197,8 @@
 "addmetric.field.value-type" = "Тип значения";
 "addmetric.field.value-type-currency" = "Валюта";
 "addmetric.field.value-type-none" = "Без формата";
-"addmetric.field.max-length" = "Обрезать если длинее";
-"addmetric.field.case-sensitive" = "Учитывать размер буквы?";
+"addmetric.field.max-length" = "Максимальная длина";
+"addmetric.field.case-sensitive" = "Учитывать регистр";
 "addmetric.field.value" = "Значение";
 "addmetric.field.request-body" = "Тело запроса";
 "addmetric.field.refresh-interval" = "Интервал обновления";
@@ -209,8 +210,8 @@
 "addmetric.field.refresh-interval-6h" = "6 часов";
 "addmetric.field.refresh-interval-12h" = "12 часов";
 
-"addmetric.field.rule-type-contains-description" = "Укажите значение, которое должно содержаться в результате обработки ответа. Например: вы хотите проверить содежится ли в строка слово \"ошибка\"";
-"addmetric.field.rule-type-equal-description" = "Укажите значение, которое должно совпадать с результатом обработки ответа. Например: вы хотите проверить совпадает ли ответ значению \"100\"";
+"addmetric.field.rule-type-contains-description" = "Укажите фрагмент, который должен быть в значении после форматирования. Например, слово «ошибка».";
+"addmetric.field.rule-type-equal-description" = "Укажите, с чем сравнить значение после форматирования. Например, «100».";
 
 "addmetric.basis.button" = "Взять за основу";
 "addmetric.basis.title" = "Взять за основу";
@@ -225,8 +226,22 @@
 "addmetric.section.format-settings" = "Настройка формата";
 "addmetric.section.result" = "Результат";
 
+"addmetric.field.interval-seconds" = "%d с";
+"addmetric.field.pipeline" = "Автоматические преобразования";
+"addmetric.field.manual-path" = "Перейти к ручному пути";
+"addmetric.field.unverified" = "Нет ответа для проверки правила. Метрика сохранится без нового измерения.";
+"addmetric.field.required-title" = "Укажите название для списка виджетов.";
+"addmetric.field.missing-path" = "В ответе нет выбранного поля.";
+"addmetric.field.scalar" = "Значение берётся из всего ответа.";
+"addmetric.field.comparison-operand" = "Значение для проверки";
+"addmetric.field.header-conflict" = "Заголовок с таким именем уже есть. Измените его или выберите другое имя.";
+"addmetric.field.request-warning" = "Запрос выполнится сейчас и при каждом обновлении. Используйте адрес, который безопасно вызывать повторно.";
+"addmetric.field.head-info" = "HEAD не возвращает тело ответа. Выберите проверку HTTP-статуса или смените метод.";
+"addmetric.field.unsupported-response" = "Ответ пуст или не соответствует выбранному формату.";
+"addmetric.design.image-loading" = "Загрузка изображения…";
+"addmetric.design.style-loading" = "Импорт оформления…";
 "addmetric.button.add" = "Добавить метрику";
-"addmetric.button.add-http-header" = "Добавить заголвок";
+"addmetric.button.add-http-header" = "Добавить заголовок";
 "addmetric.button.make-request" = "Выполнить запрос";
 "addmetric.button.continue-with-error" = "Продолжить с ошибкой";
 "addmetric.button.next" = "Далее";
@@ -570,11 +585,20 @@
 // MARK: - Generate
 
 "generate.title" = "Генерация";
-"generate.greeting" = "Я найду для тебя данные, которые ты хочешь видеть и следить за обновлениями.";
+"generate.greeting" = "Что хотите отслеживать? Опишите показатель или выберите пример ниже.";
 "generate.examples" = "Пример метрик";
 "generate.placeholder" = "Опишите метрику";
-"generate.waiting" = "Секунду…";
-"generate.searching" = "Ищу…";
+"generate.waiting" = "Отправляю запрос…";
+"generate.searching" = "Ищу источник данных…";
+"generate.refund" = "Возврат на баланс · %@";
+"generate.edit-prompt" = "Изменить запрос";
+"generate.edit-greeting" = "Что изменить в этой метрике?";
+"generate.cancelling" = "Отменяю запрос…";
+"generate.cancel-message" = "Поиск остановится. Потраченные генерации не вернутся.";
+"generate.load-failed" = "Не удалось загрузить результат. Проверьте подключение и попробуйте ещё раз.";
+"generate.loading" = "Загружаю запрос…";
+"generate.choose-option" = "Выберите один из вариантов";
+"generate.reconnecting" = "Не удалось получить статус. Пробую ещё раз…";
 "generate.status.finding" = "Ищу источник данных";
 "generate.status.checking" = "Проверяю данные";
 "generate.status.creating" = "Создаю метрику";

@@ -11,19 +11,21 @@ extension GenerateMetricView {
 
         let notifications: PassthroughSubject<N, Never> = .init()
         let initialState: VState
-        /// Drops a keystroke that lands after Send or Try again.
-        private var draftEpoch = 0
+        private let jobs: GenerationJobService
+        private let refreshAccount: @MainActor () async -> Void
+        private var busy = false
 
+        @MainActor
         init(
             jobID: UUID? = nil,
-            prompt: String? = nil,
-            answers: [String] = [],
-            sourceMetric: BuilderAPI.MetricInput? = nil
+            sourceMetric: BuilderAPI.MetricInput? = nil,
+            jobs: GenerationJobService,
+            refreshAccount: @escaping @MainActor () async -> Void = { await AuthSession.shared.refreshAccount() }
         ) {
-            let lines = prompt.map { [$0] + answers } ?? []
+            self.jobs = jobs
+            self.refreshAccount = refreshAccount
             initialState = VState(
                 jobID: jobID,
-                userLines: lines,
                 examples: [
                     ExamplePrompt(id: "people-in-space", emoji: "👨‍🚀", title: AnyMetricsStrings.Generate.Example.peopleInSpace),
                     ExamplePrompt(id: "iss", emoji: "🛰️", title: AnyMetricsStrings.Generate.Example.iss),
@@ -47,176 +49,127 @@ extension GenerateMetricView {
             _ updater: @escaping StateUpdater<S>
         ) {
             switch action {
-            case .onAppear:
-                Task { @MainActor in
-                    guard !isPreview else { return }
-                    await GenerationJobService.shared.resume()
-                    guard let current = await state() else { return }
-                    guard let jobID = current.jobID,
-                          let record = GenerationJobService.shared.record(jobID: jobID) else { return }
-                    await updater {
-                        let answers = record.job?.dialog.compactMap(\.answer) ?? []
-                        let restored = [record.prompt] + answers
-                        if $0.userLines.isEmpty || ($0.userLines == [record.prompt] && !answers.isEmpty) {
-                            $0.userLines = restored
-                        }
-                    }
-                }
-            case .setDraft(let text):
-                let epoch = draftEpoch
-                Task { @MainActor in
-                    guard epoch == self.draftEpoch else { return }
-                    await updater {
-                        guard epoch == self.draftEpoch else { return }
-                        $0.draft = text
-                        $0.generationError = nil
-                    }
-                }
-            case .selectExample(let id):
-                let epoch = draftEpoch
-                Task { @MainActor in
-                    guard epoch == self.draftEpoch else { return }
-                    guard let current = await state() else { return }
-                    guard let example = current.examples.first(where: { $0.id == id }) else { return }
-                    AnalyticsEvents.generateExampleSelected(exampleID: id)
-                    await updater {
-                        guard epoch == self.draftEpoch else { return }
-                        $0.draft = example.title
-                    }
-                }
+            case .clearError:
+                Task { await updater { $0.generationError = nil } }
             case .setSourceMetric(let metric):
+                Task { await updater { $0.sourceMetric = metric } }
+            case .send(let text, let jobID):
+                // Gate synchronously, before VVSI delivers the first state update.
+                guard !busy else { return }
+                busy = true
                 Task { @MainActor in
-                    await updater { $0.sourceMetric = metric }
-                }
-            case .send(let raw):
-                draftEpoch += 1
-                Task { @MainActor in
-                    guard let current = await state() else { return }
-                    let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !text.isEmpty else { return }
+                    defer { busy = false }
+                    guard let current = await state(), current.jobID == jobID else { return }
+                    if let jobID, jobs.record(jobID: jobID)?.status != .needsInput { return }
+                    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                     guard text.count <= GenerationJobService.maximumPromptLength else {
                         await updater { $0.generationError = AnyMetricsStrings.Generate.promptTooLong }
                         return
                     }
-                    if let jobID = current.jobID,
-                       GenerationJobService.shared.record(jobID: jobID)?.status == .needsInput {
-                        let isEdit = current.sourceMetric != nil
-                        AnalyticsEvents.generatePromptSubmitted(
-                            isEdit: isEdit,
-                            isFollowup: true,
-                            promptLength: text.count
-                        )
+                    let isEdit = current.sourceMetric != nil
+                    AnalyticsEvents.generatePromptSubmitted(
+                        isEdit: isEdit, isFollowup: jobID != nil, promptLength: text.count
+                    )
+                    let previous = current.lines(for: jobID.flatMap { jobs.record(jobID: $0) })
+                    await updater {
+                        $0.activity = .submitting
+                        $0.userLines = jobID == nil ? [text] : previous + [text]
+                        $0.generationError = nil
+                    }
+                    if let jobID {
                         AnalyticsEvents.generateAnswerSent(promptLength: text.count, isEdit: isEdit)
-                        await updater {
-                            $0.draft = ""
-                            $0.userLines.append(text)
-                            $0.isAnswering = true
-                            $0.generationError = nil
-                        }
-                        self.notifications.send(.submitted(text))
                         do {
-                            _ = try await GenerationJobService.shared.answer(jobID: jobID, text: text)
-                            await updater { $0.isAnswering = false }
+                            try await jobs.answer(jobID: jobID, text: text)
+                            await updater { $0.activity = .idle }
+                            notifications.send(.submitted)
                         } catch {
                             await updater {
-                                $0.isAnswering = false
+                                $0.activity = .idle
+                                $0.userLines = previous
                                 $0.generationError = Self.message(for: error)
-                                $0.draft = text
                             }
                         }
                         return
                     }
-                    AnalyticsEvents.generatePromptSubmitted(
-                        isEdit: current.sourceMetric != nil,
-                        isFollowup: false,
-                        promptLength: text.count
-                    )
-                    await updater {
-                        $0.draft = ""
-                        $0.userLines = [text]
-                        $0.generationError = nil
-                    }
-                    self.notifications.send(.submitted(text))
-                    let locale = Locale.preferredLanguages.first ?? "ru-RU"
-                    #if DEBUG
-                    let simulation = DevSettings.simulateGeneration
-                    #else
-                    let simulation = false
-                    #endif
-                    do {
-                        let record = try await GenerationJobService.shared.start(
-                            prompt: text,
-                            locale: locale,
-                            sourceMetric: current.sourceMetric,
-                            simulation: simulation,
-                            idempotencyKey: current.idempotencyKey
-                        )
-                        guard let jobID = record.jobId else { return }
-                        await updater { $0.jobID = jobID }
-                        await AuthSession.shared.refreshAccount()
-                    } catch let error as BuilderAPI.ClientError where error.failure?.code == "PAYMENT_REQUIRED" {
-                        AnalyticsEvents.generateBlockedNoCredits(
-                            balance: error.failure?.balance,
-                            required: error.failure?.required
-                        )
-                        await updater {
-                            $0.userLines = []
-                            $0.draft = text
-                            $0.generationError = nil
-                        }
-                        self.notifications.send(.paymentRequired(text))
-                        await AuthSession.shared.refreshAccount()
-                    } catch {
-                        let kept = GenerationJobService.shared.jobs.contains {
-                            $0.idempotencyKey == current.idempotencyKey && $0.jobId == nil
-                        }
-                        let message = Self.message(for: error)
-                        await updater {
-                            $0.generationError = message
-                            if !kept {
-                                $0.userLines = []
-                                $0.draft = text
-                            }
-                        }
-                    }
+                    await start(text, current: current, updater: updater)
                 }
             case .cancel:
-                draftEpoch += 1
+                guard !busy else { return }
+                busy = true
                 Task { @MainActor in
-                    guard let current = await state() else { return }
-                    if let jobID = current.jobID {
-                        _ = try? await GenerationJobService.shared.cancel(jobID: jobID)
-                    }
+                    defer { busy = false }
+                    guard let jobID = await state()?.jobID else { return }
                     await updater {
-                        $0.draft = ""
-                        $0.jobID = nil
-                        $0.userLines = []
-                        $0.isAnswering = false
+                        $0.activity = .cancelling
                         $0.generationError = nil
-                        $0.sourceMetric = nil
-                        $0.idempotencyKey = UUID().uuidString.lowercased()
+                    }
+                    do {
+                        let record = try await jobs.cancel(jobID: jobID)
+                        guard record.status == .cancelled else {
+                            await updater { $0.activity = .idle }
+                            return
+                        }
+                        await updater { $0 = VState(examples: $0.examples) }
+                        notifications.send(.cancelled)
+                    } catch {
+                        await updater {
+                            $0.activity = .idle
+                            $0.generationError = Self.message(for: error)
+                        }
                     }
                 }
-            case .reset:
-                draftEpoch += 1
-                Task { @MainActor in
-                    guard let current = await state() else { return }
-                    if let jobID = current.jobID,
-                       let record = GenerationJobService.shared.record(jobID: jobID),
-                       record.isOpen {
-                        _ = try? await GenerationJobService.shared.cancel(jobID: jobID)
-                    }
+            case .reset(let keepingSource):
+                guard !busy else { return }
+                Task {
                     await updater {
-                        $0.draft = ""
-                        $0.jobID = nil
-                        $0.userLines = []
-                        $0.isAnswering = false
-                        $0.generationError = nil
-                        $0.sourceMetric = nil
-                        $0.idempotencyKey = UUID().uuidString.lowercased()
+                        $0 = VState(examples: $0.examples, sourceMetric: keepingSource ? $0.sourceMetric : nil)
                     }
                 }
             }
+        }
+
+        @MainActor
+        private func start(_ text: String, current: VState, updater: @escaping StateUpdater<S>) async {
+            #if DEBUG
+            let simulation = DevSettings.simulateGeneration
+            #else
+            let simulation = false
+            #endif
+            do {
+                let record = try await jobs.start(
+                    prompt: text,
+                    locale: Locale.preferredLanguages.first ?? "ru-RU",
+                    sourceMetric: current.sourceMetric,
+                    simulation: simulation,
+                    idempotencyKey: current.idempotencyKey
+                )
+                await updater {
+                    $0.jobID = record.jobId
+                    $0.activity = .idle
+                }
+                notifications.send(.submitted)
+            } catch let error as BuilderAPI.ClientError where error.failure?.code == "PAYMENT_REQUIRED" {
+                AnalyticsEvents.generateBlockedNoCredits(
+                    balance: error.failure?.balance, required: error.failure?.required
+                )
+                await updater {
+                    $0.activity = .idle
+                    $0.userLines = []
+                }
+                notifications.send(.paymentRequired(text))
+            } catch {
+                let kept = jobs.jobs.contains {
+                    $0.idempotencyKey == current.idempotencyKey && $0.jobId == nil
+                }
+                await updater {
+                    $0.activity = .idle
+                    $0.generationError = Self.message(for: error)
+                    if !kept { $0.userLines = [] }
+                }
+                return
+            }
+            // Balance reads must never block a quick clarification or cancellation.
+            Task { await refreshAccount() }
         }
 
         private static func message(for error: Error) -> String {

@@ -57,7 +57,7 @@ struct Provider: IntentTimelineProvider {
         // Opening the app already refreshed this metric and called reloadAllTimelines().
         // Fetching again here leaves the previous lock-screen entry (with the stale mark)
         // up until the extension's own request returns.
-        if metric.isReadyForWidgetDisplay() {
+        if metric.isReadyForWidgetDisplay() || store.shouldUseFormSnapshot(id: metric.id) {
             completion(Self.timeline(metric: metric, configuration: configuration, family: context.family, at: Date()))
             return
         }

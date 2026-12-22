@@ -387,11 +387,12 @@ struct SpeechBubbleOptionCard: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 18, weight: .regular))
                         .foregroundColor(Style.secondary)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(SpeechBubbleOptionPressStyle(scale: 0.97))
                 .disabled(isDisabled)
-                .padding(.trailing, 8)
+                .padding(.trailing, 4)
                 .modifier(OptionalAccessibilityIdentifier(previewAccessibilityIdentifier))
                 .modifier(OptionalAccessibilityLabel(previewAccessibilityLabel))
             }
@@ -434,10 +435,10 @@ struct SpeechBubbleOptionCard: View {
     }
 
     private enum Style {
-        static let titleFont = Font.system(size: 15, weight: .semibold)
-        static let subtitleFont = Font.system(size: 13, weight: .regular)
+        static let titleFont = Font.subheadline.weight(.semibold)
+        static let subtitleFont = Font.footnote
         static let text = AnyMetricsAsset.Assets.baseText.swiftUIColor
-        static let secondary = AnyMetricsAsset.Assets.secondaryText.swiftUIColor
+        static let secondary = Color.primary.opacity(0.7)
         static let chipFill = AnyMetricsAsset.Assets.secondaryText.swiftUIColor.opacity(0.12)
     }
 

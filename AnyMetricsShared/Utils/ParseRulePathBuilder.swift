@@ -56,40 +56,67 @@ public enum ParseRulePathBuilder {
               let document = try? SwiftSoup.parse(html),
               let elements = try? document.select("*") else { return [] }
 
-        let nsHtml = html as NSString
-        var targets: [TapTarget] = []
-
-        for element in elements {
-            let text = element.ownText()
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-
-            var searchRange = NSRange(location: 0, length: nsHtml.length)
-            while searchRange.location < nsHtml.length {
-                let found = nsHtml.range(of: text, options: [], range: searchRange)
-                guard found.location != NSNotFound else { break }
-
-                let selector = cssSelector(for: element)
-                targets.append(TapTarget(range: found, parseRule: selector))
-                searchRange.location = found.location + found.length
-                searchRange.length = nsHtml.length - searchRange.location
-            }
+        // Keep one source range per text node. Matching each node against the whole
+        // string would also match attributes and produce n² targets for repeated rows.
+        var ranges = textRanges(in: html)
+        var idCounts = [String: Int]()
+        for element in elements where !element.id().isEmpty {
+            idCounts[element.id().lowercased(), default: 0] += 1
         }
 
+        var targets: [TapTarget] = []
+        var stack: [(node: Node, selector: String)] = [(document, "")]
+        while let (node, parent) = stack.popLast() {
+            if let text = node as? TextNode {
+                let key = text.getWholeText().trimmingCharacters(in: .whitespacesAndNewlines)
+                if !key.isEmpty, !parent.isEmpty, let range = ranges[key]?.popLast() {
+                    targets.append(TapTarget(range: range, parseRule: parent))
+                }
+                continue
+            }
+            let children = node.getChildNodes()
+            var index = children.reduce(0) { $0 + ($1 is Element ? 1 : 0) }
+            for child in children.reversed() {
+                guard let element = child as? Element else {
+                    if child is TextNode { stack.append((child, parent)) }
+                    continue
+                }
+                defer { index -= 1 }
+                let id = element.id()
+                let tag = element.tagName().lowercased()
+                let selector: String
+                if idCounts[id.lowercased()] == 1, id.range(of: #"^[a-zA-Z_][\w-]*$"#, options: .regularExpression) != nil {
+                    selector = "#\(id)"
+                } else if parent.isEmpty || tag == "head" || tag == "body" {
+                    selector = tag
+                } else {
+                    selector = "\(parent) > \(tag):nth-child(\(index))"
+                }
+                stack.append((element, selector))
+            }
+        }
         return targets
     }
 
-    private static func cssSelector(for element: Element) -> String {
-        let id = element.id()
-        if !id.isEmpty {
-            return "#\(id)"
+    private static func textRanges(in html: String) -> [String: [NSRange]] {
+        let source = html as NSString
+        let pattern = #"(?is)<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>|<(?:[^>"']|"[^"]*"|'[^']*')*>|([^<]+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [:] }
+        let visible = CharacterSet.whitespacesAndNewlines.inverted
+        var ranges: [String: [NSRange]] = [:]
+        let tokens = regex.matches(in: html, range: NSRange(location: 0, length: source.length))
+        for token in tokens.reversed() {
+            let raw = token.range(at: 2)
+            guard raw.location != NSNotFound else { continue }
+            let first = source.rangeOfCharacter(from: visible, range: raw)
+            guard first.location != NSNotFound else { continue }
+            let last = source.rangeOfCharacter(from: visible, options: .backwards, range: raw)
+            let range = NSRange(location: first.location, length: NSMaxRange(last) - first.location)
+            let text = source.substring(with: range)
+            let decoded = text.contains("&") ? (try? Entities.unescape(text)) ?? text : text
+            ranges[decoded.trimmingCharacters(in: .whitespacesAndNewlines), default: []].append(range)
         }
-
-        let tag = element.tagName().lowercased()
-        if let classes = try? element.classNames(), let firstClass = classes.first, !firstClass.isEmpty {
-            return "\(tag).\(firstClass)"
-        }
-
-        return tag
+        return ranges
     }
 }
 
@@ -211,7 +238,7 @@ private struct JSONTextScanner {
         while index < text.length {
             skipWhitespace()
             let keyRange = scanString()
-            let key = text.substring(with: keyRange).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            let key = String(text.substring(with: keyRange).dropFirst().dropLast())
             skipWhitespace()
 
             if index < text.length, text.character(at: index) == JSONChar.colon {

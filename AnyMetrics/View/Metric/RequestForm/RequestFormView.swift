@@ -23,8 +23,9 @@ struct RequestFormView: View {
                 TextField(
                     AnyMetricsStrings.Addmetric.Field.urlPlaceholder,
                     text: binding(for: \.requestUrl, set: VAction.setRequestUrl))
-                .disabled(viewState.state.requestStatus == .loading)
                 .disableAutocorrection(true)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
                 .accessibilityIdentifier("metric.form.url")
                 Picker(
                     AnyMetricsStrings.Addmetric.Field.httpMethod,
@@ -58,30 +59,36 @@ struct RequestFormView: View {
                 Picker(
                     AnyMetricsStrings.Addmetric.Field.refreshInterval,
                     selection: binding(for: \.refreshInterval, set: VAction.setRefreshInterval)) {
-                        ForEach(RefreshInterval.allCases) { item in
+                        ForEach(viewState.state.refreshInterval.choices) { item in
                             Text(item.localizedString).tag(item)
                         }
                     }
                     .pickerStyle(.automatic)
 
             } header: {
-                HStack(alignment: .center, spacing: 6) {
-                    Text(AnyMetricsStrings.Addmetric.Section.requestSettings)
-                    Spacer()
-                    Button {
-                        showBasisPicker = true
-                    } label: {
-                        Text(AnyMetricsStrings.Addmetric.Basis.button)
-                            .foregroundColor(AnyMetricsAsset.Assets.baseText.swiftUIColor)
-                        Constants.imageArrow
-                            .foregroundColor(AnyMetricsAsset.Assets.baseText.swiftUIColor)
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        sectionTitle
+                        Spacer()
+                        basisButton
                     }
-                    .buttonStyle(.borderless)
+                    .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 6) {
+                        sectionTitle
+                        basisButton
+                    }
+                }
+            } footer: {
+                if viewState.state.invalidHead {
+                    Text(AnyMetricsStrings.Addmetric.Field.headInfo).foregroundColor(.red)
+                } else if viewState.state.httpMethodType.hasBody {
+                    Text(AnyMetricsStrings.Addmetric.Field.requestWarning)
                 }
             }
             if viewState.state.httpMethodType.hasBody {
                 Section {
                     TextEditor(text: binding(for: \.requestBody, set: VAction.setRequestBody))
+                        .textInputAutocapitalization(.never)
                         .frame(minHeight: Constants.requestBodyMinHeight)
                         .font(Constants.responseFont)
                         .disableAutocorrection(true)
@@ -137,6 +144,8 @@ struct RequestFormView: View {
                 }
             }
         }
+        .disabled(viewState.state.requestStatus == .loading)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(screenTitle)
         .accessibilityIdentifier("metric.form.request")
         .sheet(isPresented: $showBasisPicker) {
@@ -148,12 +157,13 @@ struct RequestFormView: View {
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .add:
-                AddHeaderView(mode: .add) { headerName, headerValue in
+                AddHeaderView(mode: .add, existing: viewState.state.httpHeaders) { headerName, headerValue in
                     viewState.trigger(.addHeader(name: headerName, value: headerValue))
                 }
             case .edit(let key, let value):
                 AddHeaderView(
                     mode: .edit,
+                    existing: viewState.state.httpHeaders,
                     headerName: key,
                     headerValue: value,
                     onDelete: {
@@ -168,6 +178,23 @@ struct RequestFormView: View {
                 }
             }
         }
+    }
+
+    private var sectionTitle: some View {
+        Text(AnyMetricsStrings.Addmetric.Section.requestSettings)
+    }
+
+    private var basisButton: some View {
+        Button {
+            showBasisPicker = true
+        } label: {
+            HStack(spacing: 6) {
+                Text(AnyMetricsStrings.Addmetric.Basis.button)
+                Constants.imageArrow
+            }
+            .foregroundColor(AnyMetricsAsset.Assets.baseText.swiftUIColor)
+        }
+        .buttonStyle(.borderless)
     }
 
     private var showsRequestResult: Bool {
@@ -207,13 +234,17 @@ struct RequestFormView: View {
         }
     }
 
-    private func binding<Value>(
+    private func binding<Value: Equatable>(
         for keyPath: KeyPath<VState, Value>,
         set action: @escaping (Value) -> VAction
     ) -> Binding<Value> {
         Binding(
             get: { viewState.state[keyPath: keyPath] },
-            set: { viewState.trigger(action($0)) }
+            set: { value in
+                // Resigning first responder may submit the same text again during a request.
+                guard value != viewState.state[keyPath: keyPath] else { return }
+                viewState.trigger(action(value))
+            }
         )
     }
 }

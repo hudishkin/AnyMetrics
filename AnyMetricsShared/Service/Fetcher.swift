@@ -18,7 +18,7 @@ public enum FetcherResult {
 }
 
 public enum Fetcher {
-    public static func fetch(for url: URL, method: String, headers: [String: String], timeout: Double, requestBody: String? = nil, completion: @escaping (Data?, Error?) -> Void) {
+    public static func makeRequest(for url: URL, method: String, headers: [String: String], timeout: Double, requestBody: String? = nil) -> URLRequest {
         var request = URLRequest(url: url)
         for (k, v) in headers {
             request.setValue(v, forHTTPHeaderField: k)
@@ -28,6 +28,11 @@ public enum Fetcher {
         if let requestBody, !requestBody.isEmpty {
             request.httpBody = requestBody.data(using: .utf8)
         }
+        return request
+    }
+
+    public static func fetch(for url: URL, method: String, headers: [String: String], timeout: Double, requestBody: String? = nil, completion: @escaping (Data?, Error?) -> Void) {
+        let request = makeRequest(for: url, method: method, headers: headers, timeout: timeout, requestBody: requestBody)
         let task = URLSession.shared.dataTask(with: request) { data, response, error in
             if let error = error {
                 completion(nil, error)
@@ -58,7 +63,7 @@ public enum Fetcher {
                 if let error = error {
                     // checkStatus treats HTTP errors as Bad so history can record the flip.
                     // Network/timeouts stay transport failures and keep the previous status.
-                    if metric.type == .checkStatus, case FetcherError.httpError = error {
+                    if metric.resultKind == .content, metric.type == .checkStatus, case FetcherError.httpError = error {
                         completion(.result(.status(false)))
                         return
                     }

@@ -13,7 +13,7 @@ struct NewMetricView: View {
     var presentationMode: Binding<PresentationMode>
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             MetricFormView(
                 allowDismissed: $allowDismissed,
                 formSession: formSession,

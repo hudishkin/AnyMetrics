@@ -20,6 +20,7 @@ struct MetricFormView: View {
     var showNext: Bool = false
     @State
     private var showRequestErrorAlert = false
+    @State private var waitingForNext = false
     var formSession: MetricFormSession
     var entry: MetricFormEntry
     var action: (Metric) -> Void
@@ -55,7 +56,6 @@ struct MetricFormView: View {
                 .environmentObject(requestViewState)
             }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
         .onAppear {
             allowDismissed = false
         }
@@ -66,51 +66,45 @@ struct MetricFormView: View {
     }
 
     private var requestStep: some View {
-        ZStack(alignment: .bottomTrailing) {
-            RequestFormView(
-                screenTitle: viewState.state.isEdited
-                    ? AnyMetricsStrings.Metric.Actions.editRequest
-                    : AnyMetricsStrings.Addmetric.titleRequest,
-                currentMetricID: viewState.state.id,
-                onApplyBasis: { metric in
-                    requestViewState.trigger(.applyBasis(metric))
-                    viewState.trigger(.applyBasis(metric))
+        RequestFormView(
+            screenTitle: viewState.state.isEdited
+                ? AnyMetricsStrings.Metric.Actions.editRequest
+                : AnyMetricsStrings.Addmetric.titleRequest,
+            currentMetricID: viewState.state.id,
+            onApplyBasis: { metric in
+                requestViewState.trigger(.applyBasis(metric))
+                viewState.trigger(.applyBasis(metric))
+            }
+        )
+        .environmentObject(requestViewState)
+        .navigationDestination(isPresented: $showNext) {
+            Group {
+                if goesToDisplay {
+                    DisplayView(allowDismissed: $allowDismissed, action: action)
+                } else {
+                    MetricResponseView(allowDismissed: $allowDismissed, action: action)
                 }
-            )
+            }
+            .environmentObject(viewState)
             .environmentObject(requestViewState)
-
-            HStack(alignment: .center, spacing: Constants.zero, content: {
-                NavigationLink(isActive: $showNext) {
-                    if requestViewState.state.resultKind == .image {
-                        DisplayView(allowDismissed: $allowDismissed, action: action)
-                            .environmentObject(viewState)
-                            .environmentObject(requestViewState)
-                    } else {
-                        switch requestViewState.state.typeMetric {
-                        case .checkStatus:
-                            DisplayView(allowDismissed: $allowDismissed, action: action)
-                                .environmentObject(viewState)
-                                .environmentObject(requestViewState)
-                        case .json, .web, .csv, .rss, .atom, .xml:
-                            MetricResponseView(allowDismissed: $allowDismissed, action: action)
-                                .environmentObject(viewState)
-                                .environmentObject(requestViewState)
-                        }
-                    }
-                } label: {
-                    PrimaryActionButton(
-                        title: AnyMetricsStrings.Addmetric.Button.next,
-                        isEnabled: enableNextButton(),
-                        isLoading: requestViewState.state.requestStatus == .loading,
-                        accessibilityIdentifier: "metric.form.next"
-                    ) {
-                        requestViewState.trigger(.makeRequest)
-                    }
-                }
-            })
+            .environment(\.metricFormSession, formSession)
+        }
+        .safeAreaInset(edge: .bottom) {
+            PrimaryActionButton(
+                title: AnyMetricsStrings.Addmetric.Button.next,
+                isEnabled: enableNextButton(),
+                isLoading: requestViewState.state.requestStatus == .loading,
+                accessibilityIdentifier: "metric.form.next"
+            ) {
+                waitingForNext = true
+                requestViewState.trigger(.makeRequest)
+            }
             .padding()
+            .background(Color(uiColor: .systemGroupedBackground))
         }
         .onReceive(requestViewState.notifications) { notification in
+            guard waitingForNext else { return }
+            waitingForNext = false
             switch notification {
             case .requestCompleted:
                 proceedToNextStep()
@@ -142,6 +136,7 @@ struct MetricFormView: View {
     }
 
     private func proceedToNextStep() {
+        if goesToDisplay { viewState.trigger(.syncResponse(requestViewState.state)) }
         showNext = true
         let step = goesToDisplay ? AnalyticsEvents.FormStep.display : AnalyticsEvents.FormStep.value
         formSession.advance(to: step)
@@ -152,7 +147,7 @@ struct MetricFormView: View {
 
 struct MetricFormView_Previews: PreviewProvider {
     static var previews: some View {
-        NavigationView {
+        NavigationStack {
             MetricFormView(
                 allowDismissed: .constant(false),
                 metric: Mocks.metricCheck,
@@ -168,7 +163,7 @@ struct MetricFormView_Previews: PreviewProvider {
 struct MetricDispayView_Previews: PreviewProvider {
     static var previews: some View {
         let requestInteractor = RequestFormView.Interactor()
-        NavigationView {
+        NavigationStack {
             MetricFormView.DisplayView(
                 allowDismissed: .constant(false),
                 action: { _ in
