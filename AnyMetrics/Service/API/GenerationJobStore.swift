@@ -21,6 +21,25 @@ struct GenerationJobRecord: Codable, Equatable, Identifiable {
 
     var id: String { idempotencyKey }
 
+    /// Only the server can confirm that a charge was actually returned.
+    var refundedCredits: Int? {
+        guard status == .failed, job?.error?.code == "VALIDATION_FAILED",
+              let amount = job?.error?.refundedCredits, amount > 0 else { return nil }
+        return amount
+    }
+
+    /// The history list has no result or error payload. Fetch the full job when opened.
+    var needsDetails: Bool {
+        guard jobId != nil, job == nil, failure == nil else { return false }
+        return status == .completed || status == .failed || status == .needsInput
+    }
+
+    /// A local polling error alone is not a terminal response from the server.
+    var hasFinalSnapshot: Bool {
+        guard let job, job.status == status else { return false }
+        return job.status == .completed || job.status == .failed || job.status == .cancelled
+    }
+
     /// `failure` is only a message. A queued or running job keeps being polled.
     var isPolling: Bool {
         guard let status else { return jobId != nil }

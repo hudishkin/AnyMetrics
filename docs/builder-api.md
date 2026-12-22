@@ -46,6 +46,9 @@ Codes the client acts on:
 | `401` | Clears the session, shows sign-in |
 | `ACCOUNT_DELETED` on sign-in | Shows the server message; no token is stored |
 | `PAYMENT_REQUIRED` on generate | Opens the top-up screen, then retries the prompt after a purchase |
+| `VALIDATION_FAILED` with `error.refundedCredits` | Shows the server message and the number of generations returned, then refreshes the account balance |
+
+An unsupported request can fail after a clarification. Only a positive `refundedCredits` confirms a refund. The server credits the account once. Other validation failures can omit this field.
 
 ## Endpoints
 

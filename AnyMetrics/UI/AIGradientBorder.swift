@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AIGradientBorder: View {
     var cornerRadius: CGFloat
+    var animated = true
 
     @Environment(\.accessibilityReduceMotion)
     private var reduceMotion
@@ -11,8 +12,8 @@ struct AIGradientBorder: View {
     private static let cycle: TimeInterval = 6
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
-            let turn = reduceMotion
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || !animated)) { timeline in
+            let turn = reduceMotion || !animated
                 ? 0.15
                 : timeline.date.timeIntervalSinceReferenceDate
                     .truncatingRemainder(dividingBy: Self.cycle) / Self.cycle

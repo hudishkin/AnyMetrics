@@ -571,11 +571,20 @@
 // MARK: - Generate
 
 "generate.title" = "Generate";
-"generate.greeting" = "I'll find the data you want to see and keep an eye on updates.";
+"generate.greeting" = "What would you like to track? Describe a metric or pick an example below.";
 "generate.examples" = "Metric examples";
 "generate.placeholder" = "Describe your metric";
-"generate.waiting" = "One moment…";
-"generate.searching" = "Researching…";
+"generate.waiting" = "Sending your request…";
+"generate.searching" = "Looking for a data source…";
+"generate.refund" = "%@ refunded";
+"generate.edit-prompt" = "Edit request";
+"generate.edit-greeting" = "What would you like to change about this metric?";
+"generate.cancelling" = "Cancelling your request…";
+"generate.cancel-message" = "This will stop the search. Generations already spent won’t be refunded.";
+"generate.load-failed" = "Couldn’t load the result. Check your connection and try again.";
+"generate.loading" = "Loading your request…";
+"generate.choose-option" = "Choose one of the options";
+"generate.reconnecting" = "Couldn’t get the latest status. Trying again…";
 "generate.status.finding" = "Finding a data source";
 "generate.status.checking" = "Checking the data";
 "generate.status.creating" = "Creating your metric";

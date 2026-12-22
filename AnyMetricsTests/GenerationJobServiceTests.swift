@@ -1,4 +1,5 @@
 import XCTest
+import VVSI
 @testable import AnyMetrics
 
 final class GenerationJobServiceTests: XCTestCase {
@@ -559,6 +560,147 @@ final class GenerationJobServiceTests: XCTestCase {
         XCTAssertFalse(saved?.isPolling ?? true)
         try await Task.sleep(nanoseconds: 40_000_000)
         XCTAssertEqual(transport.requests.count, 2)
+    }
+
+    @MainActor
+    func testRefundAfterAnswerRefreshesBalanceOnceAndSurvivesHistoryReload() async throws {
+        var refreshes = 0
+        let jobs = GenerationJobService(
+            networking: client(), defaults: defaults, serverID: { "local" },
+            hasSession: { true }, onRefund: { refreshes += 1 }
+        )
+        services.append(jobs)
+        transport.responses = [
+            .success((202, apiJSON(acceptedJobJSON))),
+            .success((200, apiJSON(needsInputJSON))),
+            .success((202, apiJSON(acceptedJobJSON))),
+            .success((200, apiJSON(refundedJobJSON))),
+            .success((200, apiJSON(refundedJobJSON))),
+            .success((200, apiJSON(queuedJobJSON)))
+        ]
+        try await jobs.start(prompt: "Plan", locale: "en-US")
+        await waitUntil { jobs.record(jobID: apiJobID)?.status == .needsInput }
+        try await jobs.answer(jobID: apiJobID, text: "Make a plan")
+        await waitUntil { jobs.record(jobID: apiJobID)?.status == .failed }
+        XCTAssertEqual(jobs.record(jobID: apiJobID)?.refundedCredits, 2)
+        XCTAssertEqual(refreshes, 1)
+        await jobs.wake(jobID: apiJobID)
+        XCTAssertEqual(refreshes, 1)
+        // A delayed response from before the refund cannot move it back into the queue.
+        await jobs.wake(jobID: apiJobID)
+        XCTAssertEqual(jobs.record(jobID: apiJobID)?.refundedCredits, 2)
+
+        await service.resume()
+        let record = try XCTUnwrap(service.record(jobID: apiJobID))
+        XCTAssertEqual(record.refundedCredits, 2)
+        XCTAssertFalse(record.needsDetails)
+        XCTAssertEqual(record.failure, record.job?.error?.message)
+        let state = GenerateMetricView.VState(jobID: apiJobID)
+        XCTAssertEqual(state.phase(for: record, hasMetric: false, loadingFailed: false, reconnecting: false),
+                       .edit(try XCTUnwrap(record.failure)))
+    }
+
+    @MainActor
+    func testHistoryLoadsFailureDetailsWithoutAssumingARefund() async throws {
+        let summary = storedRecord(status: .failed)
+        GenerationJobStore(defaults: defaults).save([summary], serverID: "local")
+        let plainFailure = refundedJobJSON.replacingOccurrences(of: ",\n    \"refundedCredits\": 2", with: "")
+        transport.responses = [
+            .failure(URLError(.notConnectedToInternet)),
+            .success((200, apiJSON(plainFailure)))
+        ]
+        await service.resume()
+        XCTAssertTrue(summary.needsDetails)
+        let state = GenerateMetricView.VState(jobID: apiJobID)
+        let loaded = await service.wake(jobID: apiJobID)
+        XCTAssertFalse(loaded)
+        XCTAssertEqual(state.phase(for: summary, hasMetric: false, loadingFailed: true, reconnecting: false), .reload)
+        await service.wake(jobID: apiJobID)
+        let record = try XCTUnwrap(service.record(jobID: apiJobID))
+        XCTAssertEqual(record.job?.error?.code, "VALIDATION_FAILED")
+        XCTAssertNil(record.refundedCredits)
+        XCTAssertFalse(record.needsDetails)
+        XCTAssertTrue(transport.requests.allSatisfy { $0.httpMethod == "GET" })
+    }
+
+    @MainActor
+    func testFailedCancelRestartsPollingAndConflictShowsFinishedResult() async throws {
+        for status in [503, 409] {
+            let jobs = GenerationJobService(
+                networking: client(), defaults: defaults, serverID: { "local" }, hasSession: { true },
+                intervalNanoseconds: 60_000_000_000
+            )
+            services.append(jobs)
+            GenerationJobStore(defaults: defaults).save([storedRecord(status: .running)], serverID: "local")
+            transport.responses = [
+                .success((200, apiJSON(queuedJobJSON))),
+                .success((status, apiJSON("{}"))),
+                .success((200, apiJSON(completedJobJSON)))
+            ]
+            await jobs.resume()
+            await waitUntil { jobs.record(jobID: apiJobID)?.job?.status == .queued }
+            do {
+                let latest = try await jobs.cancel(jobID: apiJobID)
+                XCTAssertEqual(status, 409)
+                XCTAssertEqual(latest.status, .completed)
+            } catch {
+                XCTAssertEqual(status, 503)
+            }
+            await waitUntil { jobs.record(jobID: apiJobID)?.status == .completed }
+            XCTAssertEqual(jobs.record(jobID: apiJobID)?.job?.result?.metric.title, "AnyMetrics Stars")
+        }
+    }
+
+    @MainActor
+    func testDoubleTapAndManualRetryKeepOneAttempt() async throws {
+        let view = ViewState(GenerateMetricView.Interactor(jobs: service, refreshAccount: {}))
+        let key = view.state.idempotencyKey
+        transport.responses = [
+            .failure(URLError(.networkConnectionLost)),
+            .failure(URLError(.networkConnectionLost)),
+            .success((202, apiJSON(acceptedJobJSON))),
+            .success((200, apiJSON(needsInputJSON)))
+        ]
+        view.trigger(.send("Stars", answering: nil))
+        view.trigger(.send("Stars", answering: nil))
+        await waitUntil { view.state.generationError != nil }
+        XCTAssertEqual(transport.requests.count, 2) // One POST plus its automatic retry.
+        XCTAssertEqual(view.state.userLines, ["Stars"])
+        XCTAssertEqual(view.state.phase(for: nil, hasMetric: false, loadingFailed: false, reconnecting: false),
+                       .retrySubmission(try XCTUnwrap(view.state.generationError)))
+        view.trigger(.send("Stars", answering: nil))
+        await waitUntil { view.state.jobID == apiJobID && self.service.record(jobID: apiJobID)?.status == .needsInput }
+        let posts = transport.requests.filter { $0.httpMethod == "POST" }
+        XCTAssertEqual(posts.count, 3)
+        XCTAssertTrue(posts.allSatisfy { $0.value(forHTTPHeaderField: "Idempotency-Key") == key })
+        XCTAssertEqual(view.state.userLines, ["Stars"])
+        XCTAssertNil(view.state.generationError)
+    }
+
+    @MainActor
+    func testFailedChoiceRestoresQuestionWithoutDuplicatingTheAnswer() async throws {
+        let option = " Stars "
+        let question = needsInputJSON.replacingOccurrences(of: "\"Stars\"", with: "\" Stars \"")
+            .replacingOccurrences(of: "\"allowsFreeText\": true", with: "\"allowsFreeText\": false")
+        transport.responses = [
+            .success((200, apiJSON(question))),
+            .failure(URLError(.networkConnectionLost)),
+            .success((202, apiJSON(acceptedJobJSON))),
+            .success((200, apiJSON(completedJobJSON)))
+        ]
+        await service.wake(jobID: apiJobID)
+        let view = ViewState(GenerateMetricView.Interactor(jobID: apiJobID, jobs: service, refreshAccount: {}))
+        view.trigger(.send(option, answering: apiJobID))
+        await waitUntil { view.state.generationError != nil }
+        let waiting = try XCTUnwrap(service.record(jobID: apiJobID))
+        XCTAssertEqual(view.state.lines(for: waiting), [waiting.prompt])
+        XCTAssertEqual(view.state.phase(for: waiting, hasMetric: false, loadingFailed: false, reconnecting: false)
+            .question?.allowsFreeText, false)
+        view.trigger(.send(option, answering: apiJobID))
+        await waitUntil { self.service.record(jobID: apiJobID)?.status == .completed }
+        XCTAssertEqual(view.state.userLines, [waiting.prompt, option])
+        XCTAssertEqual(apiObject(transport.requests[2].httpBody)["text"] as? String, option)
+        XCTAssertFalse(transport.requests.contains { $0.url?.path == "/v1/metrics/generate" })
     }
 
     func testQueuedJobWithAStoredFailureStillResumesPolling() async throws {
@@ -1348,3 +1490,17 @@ final class GeneratedMetricAdapterTests: XCTestCase {
         return decoder
     }()
 }
+
+private let refundedJobJSON = """
+{
+  "jobId": "80d9fc21-3e2d-41b6-93ec-0d5474cb0758",
+  "status": "failed",
+  "prompt": "Помоги составить план на неделю",
+  "createdAt": "2026-11-08T12:00:00.000Z",
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "AnyMetrics не может выполнить эту задачу. Укажите, какое число, текст, изображение или статус вы хотите отслеживать.",
+    "refundedCredits": 2
+  }
+}
+"""

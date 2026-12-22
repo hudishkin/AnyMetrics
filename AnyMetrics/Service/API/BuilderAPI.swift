@@ -9,6 +9,7 @@ enum BuilderAPI {
         var message: String
         var balance: Int?
         var required: Int?
+        var refundedCredits: Int?
     }
 
     enum ClientError: Error, Equatable {

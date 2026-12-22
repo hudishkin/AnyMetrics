@@ -1,7 +1,6 @@
 import SwiftUI
 import AnyMetricsShared
 
-/// The card stays centered. Source and Add hang below and do not move that center.
 struct GeneratedMetricCard: View {
     var metric: Metric
     var size: CGFloat
@@ -12,29 +11,27 @@ struct GeneratedMetricCard: View {
     var onAdd: () -> Void
 
     var body: some View {
-        MetricContentView(metric: metric)
-            .frame(width: size, height: size)
-            .shadow(color: Color.black.opacity(0.16), radius: 22, x: 0, y: 14)
-            .overlay(alignment: .bottom) {
-                VStack(spacing: 10) {
-                    if let source {
-                        sourceCaption(source)
-                    }
-                    addButton
-                    if let note, !note.isEmpty {
-                        Text(note)
-                            .font(.system(size: 13, weight: .regular))
-                            .foregroundColor(GenerateMetricView.Constants.secondaryColor)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .frame(maxWidth: 280)
-                            .accessibilityIdentifier("generate.auth-required")
-                    }
-                }
-                .alignmentGuide(.bottom) { _ in -12 }
+        VStack(spacing: 14) {
+            MetricContentView(metric: metric)
+                .frame(width: size, height: size)
+                .shadow(color: Color.black.opacity(0.16), radius: 22, x: 0, y: 14)
+                .padding(.bottom, 6)
+            if let source {
+                sourceCaption(source)
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("generate.job.ready")
+            addButton
+            if let note, !note.isEmpty {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundColor(GenerateMetricView.Constants.secondaryColor)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 300)
+                    .accessibilityIdentifier("generate.auth-required")
+            }
+        }
+        .padding(20)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("generate.job.ready")
     }
 
     /// Name, then the site it comes from. Sits between the card and Add.
@@ -45,24 +42,23 @@ struct GeneratedMetricCard: View {
         return VStack(spacing: 2) {
             if let title {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundColor(GenerateMetricView.Constants.textColor)
             }
             if let site, site.label != title {
                 if let url = site.url {
                     Link(site.label, destination: url)
-                        .font(.system(size: 13, weight: .regular))
+                        .font(.footnote)
                         .foregroundColor(GenerateMetricView.Constants.secondaryColor)
                         .tint(GenerateMetricView.Constants.secondaryColor)
                 } else {
                     Text(site.label)
-                        .font(.system(size: 13, weight: .regular))
+                        .font(.footnote)
                         .foregroundColor(GenerateMetricView.Constants.secondaryColor)
                 }
             }
         }
         .multilineTextAlignment(.center)
-        .lineLimit(1)
         .frame(maxWidth: 280)
         .accessibilityIdentifier("generate.source")
     }
@@ -80,13 +76,14 @@ struct GeneratedMetricCard: View {
             onAdd()
         } label: {
             Text(isSaved ? AnyMetricsStrings.Generate.addAgain : AnyMetricsStrings.Metric.add)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundColor(GenerateMetricView.Constants.sendIconColor)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
                 .background(Capsule().fill(GenerateMetricView.Constants.textColor))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GeneratePressStyle())
         .accessibilityIdentifier("generate.add")
     }
 }

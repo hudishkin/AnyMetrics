@@ -67,6 +67,8 @@ final class AuthSession: ObservableObject {
     private let servers: APIServerStore
     private let tokens: SessionTokenStoring
     private let transport: (URLRequest) async throws -> (Data, HTTPURLResponse)
+    private var refreshSequence = 0
+    private var lastAppliedRefresh = 0
 
     init(
         servers: APIServerStore,
@@ -93,10 +95,16 @@ final class AuthSession: ObservableObject {
         AnalyticsEvents.syncMonetization(account)
     }
 
-    /// Reads `/v1/me` again. The balance changes on the server when a generation starts or an admin grants credits.
+    /// A slow balance read from submission must not replace a newer read after a refund.
     @discardableResult
     func refreshAccount() async -> Bool {
-        guard let me = try? await authorized({ try await $0.me() }) else { return false }
+        refreshSequence += 1
+        let sequence = refreshSequence
+        let server = servers.current.id
+        guard let me = try? await authorized({ try await $0.me() }),
+              server == servers.current.id, tokens.load(serverID: server)?.userID == me.user.id,
+              sequence > lastAppliedRefresh else { return false }
+        lastAppliedRefresh = sequence
         remember(me)
         return true
     }
