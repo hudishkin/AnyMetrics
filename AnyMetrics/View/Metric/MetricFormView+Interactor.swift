@@ -1,7 +1,5 @@
 import Foundation
 import Combine
-import SwiftyJSON
-import SwiftSoup
 import AnyMetricsShared
 import VVSI
 
@@ -17,194 +15,119 @@ extension MetricFormView {
         var initialState: VState
 
         let requestInteractor: RequestFormView.Interactor
-        private var disposables = Set<AnyCancellable>()
-
         init(metric: Metric? = nil, requestInteractor: RequestFormView.Interactor) {
             self.requestInteractor = requestInteractor
-
+            var state = VState(id: metric?.id ?? UUID(), isNew: metric == nil)
             if let metric {
-                var state = VState(id: metric.id, isNew: false)
-                state.title = metric.title
-                state.measure = metric.measure
-                state.maxLengthValue = metric.formatter?.length ?? DEFAULT_LENGTH_VALUE
-                state.parseRules = metric.rules?.parseRules ?? ""
-                state.typeRule = metric.rules?.type ?? .none
-                state.formatType = metric.formatter?.format ?? .none
-                state.parseConfigurationValue = metric.rules?.value ?? ""
-                state.caseSensitive = metric.rules?.caseSensitive ?? false
+                state.original = metric
+                state.created = metric.created
+                state.load(metric)
                 state.result = metric.result
                 state.resultWithError = metric.resultWithError
-                state.isEdited = true
-                state.widgetDesign = metric.widgetDesign ?? .default
-                state.widgetAppearance = metric.widgetAppearance ?? .preset(metric.widgetDesign ?? .default)
-                if state.widgetAppearance.isCustom || state.widgetAppearance.matchingWidgetDesign == nil {
-                    var custom = state.widgetAppearance
-                    custom.presetId = WidgetAppearancePreset.custom.rawValue
-                    state.widgetAppearance = custom
-                    state.savedCustomAppearance = custom
-                }
-                state.created = metric.created
-                state.author = metric.author
-                state.description = metric.description
-                state.website = metric.website
-                state.schemaVersion = metric.schemaVersion
-                state.pipeline = metric.pipeline
-                self.initialState = state
-            } else {
-                let state = VState(id: UUID(), isNew: true)
-                self.initialState = state
             }
+            initialState = state
         }
 
         @MainActor
-        func execute(
-            _ state: @escaping CurrentState<S>,
-            _ action: VAction,
-            _ updater: @escaping StateUpdater<S>
-        ) {
-            switch action {
-            case .updateValue(let rule, let length):
-                Task { @MainActor in
-                    await updateValue(state: state, updater: updater, rule: rule, length: length)
-                }
-            case .setTitle(let value):
-                Task { @MainActor in
-                    await updater { $0.title = value }
-                }
-            case .setMeasure(let value):
-                Task { @MainActor in
-                    await updater { $0.measure = value }
-                }
-            case .setTypeRule(let value):
-                Task { @MainActor in
-                    await updater { $0.typeRule = value }
-                    await self.updateValue(state: state, updater: updater)
-                }
-            case .setParseConfigurationValue(let value):
-                Task { @MainActor in
-                    await updater { $0.parseConfigurationValue = value }
-                    await self.updateValue(state: state, updater: updater)
-                }
-            case .setCaseSensitive(let value):
-                Task { @MainActor in
-                    await updater { $0.caseSensitive = value }
-                    await self.updateValue(state: state, updater: updater)
-                }
-            case .setParamEqualTo(let value):
-                Task { @MainActor in
-                    await updater { $0.paramEqualTo = value }
-                }
-            case .setParseRules(let value):
-                Task { @MainActor in
-                    await updater { $0.parseRules = value }
-                    await self.updateValue(state: state, updater: updater, rule: value)
-                }
-            case .setFormatType(let value):
-                Task { @MainActor in
-                    await updater { $0.formatType = value }
-                    await self.updateValue(state: state, updater: updater)
-                }
-            case .setMaxLengthValue(let value):
-                Task { @MainActor in
-                    await updater { $0.maxLengthValue = value }
-                    await self.updateValue(state: state, updater: updater, length: value)
-                }
-            case .setWidgetAppearance(let value):
-                Task { @MainActor in
-                    await updater {
-                        var appearance = value
-                        if appearance.isCustom || appearance.matchingWidgetDesign == nil {
-                            appearance.presetId = WidgetAppearancePreset.custom.rawValue
-                            $0.savedCustomAppearance = appearance
-                        }
-                        if let matched = appearance.matchingWidgetDesign {
-                            $0.widgetDesign = matched
-                        } else {
-                            $0.widgetDesign = appearance.compatibleWidgetDesign(previous: $0.widgetDesign)
-                        }
-                        $0.widgetAppearance = appearance
-                    }
-                }
-            case .applyBasis(let metric):
-                Task { @MainActor in
-                    await updater { state in
-                        state.title = metric.title
-                        state.measure = metric.measure
-                        state.maxLengthValue = metric.formatter?.length ?? DEFAULT_LENGTH_VALUE
-                        state.parseRules = metric.rules?.parseRules ?? ""
-                        state.typeRule = metric.rules?.type ?? .none
-                        state.formatType = metric.formatter?.format ?? .none
-                        state.parseConfigurationValue = metric.rules?.value ?? ""
-                        state.caseSensitive = metric.rules?.caseSensitive ?? false
-                        state.result = metric.result
-                        state.resultWithError = metric.resultWithError
-                        state.hasParseRuleError = false
-                        state.parseErrorMessage = ""
-                        state.author = metric.author
-                        state.description = metric.description
-                        state.website = metric.website
-                        state.schemaVersion = metric.schemaVersion
-                        state.pipeline = metric.pipeline
-                        state.widgetDesign = metric.widgetDesign ?? .default
-                        state.widgetAppearance = metric.copyingWidgetFiles(to: state.id)
-                            ?? .preset(metric.widgetDesign ?? .default)
-                        state.savedCustomAppearance = nil
-                        if state.widgetAppearance.isCustom || state.widgetAppearance.matchingWidgetDesign == nil {
-                            var custom = state.widgetAppearance
-                            custom.presetId = WidgetAppearancePreset.custom.rawValue
-                            state.widgetAppearance = custom
-                            state.savedCustomAppearance = custom
+        func execute(_ state: @escaping CurrentState<S>, _ action: VAction, _ updater: @escaping StateUpdater<S>) {
+            Task { @MainActor in
+                await updater { form in
+                    switch action {
+                    case .setTitle(let text):
+                        form.title = text
+                        return
+                    case .setMeasure(let text):
+                        form.measure = text
+                        return
+                    case .setWidgetAppearance(let appearance):
+                        form.setAppearance(appearance)
+                        return
+                    case .applyBasis(let metric):
+                        form.load(metric)
+                        return
+                    case .setTypeRule(let type): form.typeRule = type
+                    case .setParseConfigurationValue(let text): form.parseConfigurationValue = text
+                    case .setCaseSensitive(let sensitive): form.caseSensitive = sensitive
+                    case .setParseRules(let text): form.parseRules = text
+                    case .setFormatType(let format): form.formatType = format
+                    case .setMaxLengthValue(let length): form.maxLengthValue = length
+                    case .useManualPath:
+                        form.pipeline = nil
+                        form.schemaVersion = 1
+                        form.parseRules = ""
+                    case .syncResponse(let request):
+                        form.prepareAppearance(for: request.resultKind)
+                        form.evaluatedAt = request.completedAt
+                        if request.isScalar { form.parseRules = "" }
+                        if request.checksStatus || request.resultKind == .image {
+                            form.result = ""
+                            form.resultWithError = request.httpStatusOK == false
+                            return
                         }
                     }
+                    form.evaluate(self.requestInteractor.document)
                 }
             }
         }
+    }
+}
 
-        @MainActor
-        private func updateValue(
-            state: @escaping CurrentState<S>,
-            updater: @escaping StateUpdater<S>,
-            rule: String? = nil,
-            length: Int? = nil
-        ) async {
-            guard let currentState = await state() else { return }
+extension MetricFormView.VState {
+    mutating func load(_ metric: Metric) {
+        title = metric.title
+        measure = metric.measure
+        valueKind = metric.valueKind
+        maxLengthValue = metric.formatter?.length ?? DEFAULT_LENGTH_VALUE
+        fraction = metric.formatter?.fraction
+        formatType = metric.formatter?.format ?? .none
+        parseRules = metric.rules?.parseRules ?? ""
+        typeRule = metric.rules?.type ?? .none
+        parseConfigurationValue = metric.rules?.value ?? ""
+        caseSensitive = metric.rules?.caseSensitive ?? false
+        result = ""
+        resultWithError = false
+        evaluatedAt = nil
+        hasParseRuleError = false
+        parseErrorMessage = ""
+        comparisonOperand = nil
+        widgetDesign = metric.widgetDesign ?? .default
+        widgetAppearance = metric.resolvedAppearance
+        if widgetAppearance.matchingWidgetDesign == nil {
+            widgetAppearance.presetId = WidgetAppearancePreset.custom.rawValue
+        }
+        imageDefaultApplied = false
+        author = metric.author
+        description = metric.description
+        website = metric.website
+        schemaVersion = metric.schemaVersion
+        pipeline = metric.pipeline
+    }
 
-            let rules = rule ?? currentState.parseRules
-            let formatter = MetricValueFormatter(
-                format: currentState.formatType,
-                length: length ?? currentState.maxLengthValue
+    mutating func evaluate(_ document: MetricResponseDocument?) {
+        result = ""
+        resultWithError = false
+        comparisonOperand = nil
+        hasParseRuleError = false
+        parseErrorMessage = ""
+        guard let document, usesPipeline || !parseRules.isEmpty || document.isScalar else { return }
+        do {
+            var extraction = rules
+            extraction.type = .none
+            let extracted = try document.evaluate(
+                rules: extraction, formatter: formatter, pipeline: pipeline, validatePath: true
             )
-
-            await updater {
-                if let value = self.requestInteractor.parserDocument?.parseValue(by: rules, formatter: formatter) {
-                    if currentState.typeRule != .none {
-                        let parseRule = ParseRules(
-                            parseRules: rules,
-                            type: currentState.typeRule,
-                            value: currentState.parseConfigurationValue,
-                            caseSensitive: currentState.caseSensitive
-                        )
-                        switch parseRule.parse(value) {
-                        case .status(let status):
-                            $0.resultWithError = !status
-                            $0.result = String(describing: status)
-                        case .value(let parsedValue):
-                            $0.result = parsedValue
-                        case .image:
-                            break
-                        }
-                        $0.hasParseRuleError = false
-                        $0.parseErrorMessage = ""
-                    } else {
-                        $0.result = value
-                        $0.hasParseRuleError = false
-                        $0.parseErrorMessage = ""
-                    }
-                } else {
-                    $0.hasParseRuleError = true
-                    $0.parseErrorMessage = ErrorMessageFormatter.parseRuleMessage(for: rules)
-                }
+            guard case .value(let value) = extracted else { return }
+            if typeRule != .none { comparisonOperand = value }
+            switch rules.parse(value) {
+            case .value(let text): result = text
+            case .status(let ok): resultWithError = !ok
+            case .image: break
             }
+        } catch {
+            hasParseRuleError = true
+            parseErrorMessage = error is MetricResponseDocument.EvaluationError || usesPipeline
+                ? AnyMetricsStrings.Addmetric.Field.missingPath
+                : ErrorMessageFormatter.parseRuleMessage(for: parseRules)
         }
     }
 }

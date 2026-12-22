@@ -93,12 +93,11 @@ public final class MetricResultImageStore: @unchecked Sendable {
         guard let directory = directoryURL else {
             throw MetricResultImageStoreError.containerUnavailable
         }
-        // Drop stale sibling extensions.
-        delete(relativePath: "\(metricId.uuidString).jpg")
-        delete(relativePath: "\(metricId.uuidString).png")
         let relative = "\(metricId.uuidString).\(encoded.fileExtension)"
         let url = directory.appendingPathComponent(relative)
         try encoded.data.write(to: url, options: .atomic)
+        let staleExtension = encoded.fileExtension == "jpg" ? "png" : "jpg"
+        delete(relativePath: "\(metricId.uuidString).\(staleExtension)")
         storeInCache(image, relativePath: relative)
         return relative
     }

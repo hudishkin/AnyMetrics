@@ -227,6 +227,20 @@
 "addmetric.section.result" = "Result";
 
 
+"addmetric.field.interval-seconds" = "%d sec";
+"addmetric.field.pipeline" = "Automatic transformations";
+"addmetric.field.manual-path" = "Switch to manual path";
+"addmetric.field.unverified" = "No response to verify this rule. The metric will be saved without a new measurement.";
+"addmetric.field.required-title" = "Enter a name for the widget list.";
+"addmetric.field.missing-path" = "The selected field is missing from this response.";
+"addmetric.field.scalar" = "The entire response is the value.";
+"addmetric.field.comparison-operand" = "Value to compare";
+"addmetric.field.header-conflict" = "A header with this name already exists. Edit it or choose another name.";
+"addmetric.field.request-warning" = "This request will run now and on every refresh. Only use endpoints that are safe to call repeatedly.";
+"addmetric.field.head-info" = "HEAD returns no body. Select HTTP status or change the method.";
+"addmetric.field.unsupported-response" = "The response is empty or does not match the selected format.";
+"addmetric.design.image-loading" = "Loading image…";
+"addmetric.design.style-loading" = "Importing style…";
 "addmetric.button.add" = "Add metric";
 "addmetric.button.add-http-header" = "Add Header";
 "addmetric.button.make-request" = "Make request";

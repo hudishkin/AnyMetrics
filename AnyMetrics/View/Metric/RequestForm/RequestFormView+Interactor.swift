@@ -1,7 +1,5 @@
 import Foundation
 import Combine
-import SwiftyJSON
-import SwiftSoup
 import UIKit
 import AnyMetricsShared
 import VVSI
@@ -14,29 +12,16 @@ extension RequestFormView {
 
         let notifications: PassthroughSubject<N, Never> = .init()
         var initialState: VState
+        private(set) var document: MetricResponseDocument?
+        private let session: URLSession
+        private var task: Task<Void, Never>?
 
-        var parserDocument: ValueParser?
-        private var disposables = Set<AnyCancellable>()
-
-        init(metric: Metric? = nil) {
-            if let metric {
-                var state = VState()
-                state.requestUrl = metric.request?.url.absoluteString ?? ""
-                state.httpMethodType = .init(rawValue: metric.request?.method ?? "") ?? .GET
-                state.resultKind = metric.resultKind
-                state.typeMetric = metric.type
-                state.httpHeaders = metric.request?.headers ?? [:]
-                state.requestBody = metric.request?.requestBody ?? ""
-                state.refreshInterval = RefreshInterval(from: metric.interval)
-                state.canSetupResponse = true
-                if metric.resultKind == .image, let path = metric.resultImagePath {
-                    state.responseImageData = MetricResultImageStore.shared.loadData(relativePath: path)
-                }
-                self.initialState = state
-            } else {
-                self.initialState = VState()
-            }
+        init(metric: Metric? = nil, session: URLSession = .shared) {
+            initialState = VState(metric: metric)
+            self.session = session
         }
+
+        deinit { task?.cancel() }
 
         @MainActor
         func execute(
@@ -45,190 +30,95 @@ extension RequestFormView {
             _ updater: @escaping StateUpdater<S>
         ) {
             switch action {
-            case .setRequestUrl(let value):
-                Task { @MainActor in
-                    await updater { $0.requestUrl = value }
-                }
-            case .setHTTPMethodType(let value):
-                Task { @MainActor in
-                    await updater { $0.httpMethodType = value }
-                }
-            case .setResultKind(let value):
-                Task { @MainActor in
-                    await updater {
-                        $0.resultKind = value
-                        $0.response = ""
-                        $0.responseImageData = nil
-                        $0.requestStatus = .none
-                        $0.canSetupResponse = false
-                        $0.errorMessage = ""
-                        $0.hasRequestError = false
-                    }
-                    self.parserDocument = nil
-                }
-            case .setTypeMetric(let value):
-                Task { @MainActor in
-                    await updater { $0.typeMetric = value }
-                }
-            case .setRequestBody(let value):
-                Task { @MainActor in
-                    await updater { $0.requestBody = value }
-                }
-            case .setRefreshInterval(let value):
-                Task { @MainActor in
-                    await updater { $0.refreshInterval = value }
-                }
-            case .addHeader(let name, let value):
-                Task { @MainActor in
-                    await updater { $0.httpHeaders[name] = value }
-                }
-            case .removeHeader(let name):
-                Task { @MainActor in
-                    await updater { $0.httpHeaders[name] = nil }
-                }
-            case .editHeader(let oldName, let newName, let newValue):
-                Task { @MainActor in
-                    await updater {
-                        if oldName != newName {
-                            $0.httpHeaders[oldName] = nil
-                        }
-                        $0.httpHeaders[newName] = newValue
-                    }
-                }
-            case .applyBasis(let metric):
-                disposables.removeAll()
-                parserDocument = nil
-                Task { @MainActor in
-                    await updater { state in
-                        state.requestUrl = metric.request?.url.absoluteString ?? ""
-                        state.httpMethodType = .init(rawValue: metric.request?.method ?? "") ?? .GET
-                        state.resultKind = metric.resultKind
-                        state.typeMetric = metric.type
-                        state.httpHeaders = metric.request?.headers ?? [:]
-                        state.requestBody = metric.request?.requestBody ?? ""
-                        state.timeout = metric.request?.timeout ?? DEFAULT_TIMEOUT
-                        state.refreshInterval = RefreshInterval(from: metric.interval)
-                        state.requestStatus = .none
-                        state.response = ""
-                        state.errorMessage = ""
-                        state.hasRequestError = false
-                        if metric.resultKind == .image, let path = metric.resultImagePath {
-                            state.responseImageData = MetricResultImageStore.shared.loadData(relativePath: path)
-                        } else {
-                            state.responseImageData = nil
-                        }
-                        state.canSetupResponse = state.requestUrl.isValidURL
-                    }
-                }
             case .makeRequest:
-                makeRequest(state: state, updater: updater)
-            }
-        }
-
-        private func makeRequest(
-            state: @escaping CurrentState<S>,
-            updater: @escaping StateUpdater<S>
-        ) {
-            Task { @MainActor in
-                guard let currentState = await state(),
-                      let url = currentState.requestUrl.requestURL else { return }
-
-                await updater { $0.requestStatus = .loading }
-
-                let body = currentState.httpMethodType.hasBody ? currentState.requestBody : nil
-                let resultKind = currentState.resultKind
-                let typeMetric = currentState.typeMetric
-                let resolvedURL = DynamicURL.resolve(url)
-
-                Fetcher.fetch(
-                    for: resolvedURL,
-                    method: currentState.httpMethodType.rawValue,
-                    headers: currentState.httpHeaders,
-                    timeout: currentState.timeout,
-                    requestBody: body
-                )
-                .tryMap { data -> (ValueParser?, Data?) in
-                    if resultKind == .image {
-                        guard UIImage(data: data) != nil else {
-                            throw FetcherError.invalidData
-                        }
-                        return (nil, data)
+                guard task == nil else { return }
+                document = nil
+                task = Task { @MainActor [weak self, session] in
+                    defer { if !Task.isCancelled { self?.task = nil } }
+                    guard !Task.isCancelled, let input = await state(), input.canMakeRequest else { return }
+                    await updater {
+                        $0.clearResponse()
+                        $0.requestStatus = .loading
                     }
-                    switch typeMetric {
-                    case .json:
-                        if let json = try? JSON(data: data) {
-                            return (json, nil)
+                    do {
+                        try Task.checkCancellation()
+                        let response = try await Self.load(input, session: session)
+                        try Task.checkCancellation()
+                        self?.document = response.document
+                        await updater {
+                            guard !Task.isCancelled else { return }
+                            $0.response = response.text
+                            $0.isScalar = response.document?.isScalar == true
+                            $0.responseImageData = response.image
+                            $0.httpStatusOK = response.httpStatusOK
+                            $0.completedAt = Date()
+                            $0.canSetupResponse = true
+                            $0.requestStatus = .success
                         }
-                        if let kind = FeedFormats.detect(data: data, url: resolvedURL),
-                           let jsonData = try? FeedFormats.jsonData(from: data, kind: kind),
-                           let json = try? JSON(data: jsonData) {
-                            return (json, nil)
+                        guard !Task.isCancelled else { return }
+                        AnalyticsEvents.metricRequestTested(success: true)
+                        self?.notifications.send(.requestCompleted)
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        let message = error is UnsupportedResponse
+                            ? AnyMetricsStrings.Addmetric.Field.unsupportedResponse
+                            : ErrorMessageFormatter.message(for: error)
+                        await updater {
+                            guard !Task.isCancelled else { return }
+                            $0.clearResponse()
+                            $0.requestStatus = .error
+                            $0.hasRequestError = true
+                            $0.errorMessage = message
                         }
-                        return (nil, nil)
-                    case .web:
-                        return (try? SwiftSoup.parse(String(data: data, encoding: .utf8) ?? ""), nil)
-                    case .csv, .rss, .atom, .xml:
-                        let kind: FeedFormats.Kind
-                        switch typeMetric {
-                        case .csv: kind = .csv
-                        case .rss: kind = .rss
-                        case .atom: kind = .atom
-                        case .xml: kind = .xml
-                        default: kind = .xml
-                        }
-                        guard let jsonData = try? FeedFormats.jsonData(from: data, kind: kind),
-                              let json = try? JSON(data: jsonData) else {
-                            throw FetcherError.parseFailed
-                        }
-                        return (json, nil)
-                    case .checkStatus:
-                        return (nil, nil)
+                        guard !Task.isCancelled else { return }
+                        AnalyticsEvents.metricRequestTested(success: false, error: error)
+                        self?.notifications.send(.error(message))
                     }
                 }
-                .receive(on: DispatchQueue.main)
-                .sink(receiveCompletion: { [weak self] completion in
-                    Task { @MainActor in
-                        switch completion {
-                        case .failure(let error):
-                            if !Self.isCancellation(error) {
-                                AnalyticsEvents.metricRequestTested(success: false, error: error)
-                            }
-                            let message = ErrorMessageFormatter.message(for: error)
-                            await updater {
-                                $0.requestStatus = .error
-                                $0.errorMessage = message
-                                $0.hasRequestError = true
-                                $0.responseImageData = nil
-                                $0.canSetupResponse = $0.resultKind == .content && $0.typeMetric == .checkStatus
-                            }
-                            self?.notifications.send(.error(message))
-                        case .finished:
-                            AnalyticsEvents.metricRequestTested(success: true)
-                            await updater {
-                                $0.hasRequestError = false
-                                $0.canSetupResponse = true
-                                $0.requestStatus = .success
-                            }
-                        }
-                    }
-                }, receiveValue: { [weak self] parser, imageData in
-                    self?.parserDocument = parser
-                    Task { @MainActor in
-                        await updater {
-                            $0.response = parser?.rawData() ?? ""
-                            $0.responseImageData = imageData
-                        }
-                        self?.notifications.send(.requestCompleted)
-                    }
-                })
-                .store(in: &self.disposables)
+            case .setRefreshInterval:
+                Task { @MainActor in await updater { $0.apply(action) } }
+            default:
+                task?.cancel()
+                task = nil
+                document = nil
+                Task { @MainActor in await updater { $0.apply(action) } }
             }
         }
 
-        private static func isCancellation(_ error: Error) -> Bool {
-            if error is CancellationError { return true }
-            if let urlError = error as? URLError, urlError.code == .cancelled { return true }
-            return false
+        struct Response {
+            var document: MetricResponseDocument?
+            var text = ""
+            var image: Data?
+            var httpStatusOK: Bool?
+        }
+
+        struct UnsupportedResponse: Error {}
+
+        static func load(_ input: S, session: URLSession) async throws -> Response {
+            guard let url = input.requestUrl.requestURL else { throw URLError(.badURL) }
+            let resolved = DynamicURL.resolve(url)
+            let request = Fetcher.makeRequest(
+                for: resolved,
+                method: input.httpMethodType.rawValue,
+                headers: input.httpHeaders,
+                timeout: input.timeout ?? DEFAULT_TIMEOUT,
+                requestBody: input.httpMethodType.hasBody ? input.requestBody : nil
+            )
+            let (data, response) = try await session.data(for: request)
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse else { throw FetcherError.invalidData }
+            let success = (200..<300).contains(http.statusCode)
+            if input.checksStatus { return Response(httpStatusOK: success) }
+            guard success else { throw FetcherError.httpError(statusCode: http.statusCode) }
+            if input.resultKind == .image {
+                guard UIImage(data: data) != nil else { throw FetcherError.invalidData }
+                return Response(image: data)
+            }
+            guard !data.isEmpty,
+                  let document = try? MetricResponseDocument(data: data, type: input.typeMetric, url: resolved),
+                  let text = document.displayText, !text.isEmpty
+            else { throw UnsupportedResponse() }
+            return Response(document: document, text: text)
         }
     }
 }

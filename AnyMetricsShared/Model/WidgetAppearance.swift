@@ -10,8 +10,12 @@ public struct WidgetAppearance: Hashable, Sendable, Codable {
     public var version: Int
     /// `glassCircle` / `roundedCard` / `plain` / `custom`
     public var presetId: String?
+    /// Older styles with different layouts stay independent until explicitly linked.
+    public var syncSizes: Bool?
     /// A duplicate keeps its source's automatic palette independently of its new ID.
     public var automaticPaletteIndex: Int?
+    public var shouldSyncSizes: Bool { syncSizes ?? (small == medium) }
+
     public var small: WidgetSizeAppearance
     public var medium: WidgetSizeAppearance
 

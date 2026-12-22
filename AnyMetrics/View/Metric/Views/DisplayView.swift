@@ -3,6 +3,27 @@ import UniformTypeIdentifiers
 import VVSI
 import AnyMetricsShared
 
+/// A preview must never overwrite the live result (even when both use the same format).
+final class MetricImagePreview: ObservableObject {
+    private let id = UUID()
+    private let store: MetricResultImageStore
+    @Published private(set) var path: String?
+
+    init(store: MetricResultImageStore = .shared) {
+        self.store = store
+    }
+
+    func update(_ data: Data?) {
+        let next = data.flatMap { try? store.save(data: $0, metricId: id) }
+        if next == nil, let path { store.delete(relativePath: path) }
+        path = next
+    }
+
+    deinit {
+        if let path { store.delete(relativePath: path) }
+    }
+}
+
 extension MetricFormView {
 
     struct DisplayView: View {
@@ -19,8 +40,10 @@ extension MetricFormView {
         private var styleImportError: String?
         @State
         private var editorDraft: WidgetAppearance = .preset(.default)
-        @State
-        private var previewImagePath: String?
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        @StateObject private var preview = MetricImagePreview()
+        @State private var importTask: Task<Void, Never>?
+        @State private var loadingBackground = false
         @State
         private var dismissLockWorkItem: DispatchWorkItem?
         @EnvironmentObject
@@ -31,70 +54,66 @@ extension MetricFormView {
         var screenTitle: String = AnyMetricsStrings.Addmetric.titleDisplay
 
         var body: some View {
-
-            ZStack(alignment: .bottomTrailing) {
-                Form {
-                    Section {
-                        VStack(spacing: 12) {
-                            selectedDesignPreview
+            Form {
+                Section {
+                    VStack(spacing: 12) {
+                        selectedDesignPreview
+                        if importTask != nil {
+                            ProgressView(AnyMetricsStrings.Addmetric.Design.styleLoading)
+                        } else {
                             designActionsMenu
-                                .fixedSize(horizontal: true, vertical: false)
                         }
-                        .frame(maxWidth: .infinity)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
-                        .listRowBackground(Color.clear)
                     }
+                    .frame(maxWidth: .infinity)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                    .listRowBackground(Color.clear)
+                }
 
-                    Section {
-                        HStack {
-                            Text(AnyMetricsStrings.Addmetric.Field.title)
-                            TextField(
-                                AnyMetricsStrings.Addmetric.Field.titlePlaceholder,
-                                text: formBinding(for: \.title, set: MetricFormView.VAction.setTitle))
-                            .multilineTextAlignment(.trailing)
-                        }
-                        .disabled(!isShownInDesign(.title))
-                        HStack {
-                            Text(AnyMetricsStrings.Addmetric.Field.paramMeasure)
-                            TextField(
-                                AnyMetricsStrings.Addmetric.Field.paramMeasurePlaceholder,
-                                text: formBinding(for: \.measure, set: MetricFormView.VAction.setMeasure))
-                            .multilineTextAlignment(.trailing)
-                        }
-                        .disabled(!isShownInDesign(.measure))
-                    } header: {
-                        Text(AnyMetricsStrings.Addmetric.Field.labels)
-                    } footer: {
+                Section {
+                    labelField(
+                        AnyMetricsStrings.Addmetric.Field.title,
+                        placeholder: AnyMetricsStrings.Addmetric.Field.titlePlaceholder,
+                        text: formBinding(for: \.title, set: MetricFormView.VAction.setTitle)
+                    )
+                    labelField(
+                        AnyMetricsStrings.Addmetric.Field.paramMeasure,
+                        placeholder: AnyMetricsStrings.Addmetric.Field.paramMeasurePlaceholder,
+                        text: formBinding(for: \.measure, set: MetricFormView.VAction.setMeasure)
+                    )
+                    .disabled(!isShownInDesign(.measure))
+                } header: {
+                    Text(AnyMetricsStrings.Addmetric.Field.labels)
+                } footer: {
+                    if viewState.state.titleIsEmpty {
+                        Text(AnyMetricsStrings.Addmetric.Field.requiredTitle)
+                    } else {
                         Text(AnyMetricsStrings.Addmetric.Field.labelsFooter)
                     }
                 }
-                .safeAreaInset(edge: .bottom) {
-                    Color.clear.frame(height: 72)
-                }
-
-                HStack(alignment: .center, spacing: Constants.zero, content: {
-                    PrimaryActionButton(
-                        title: viewState.state.isEdited
-                            ? AnyMetricsStrings.Addmetric.Button.save
-                            : AnyMetricsStrings.Addmetric.Button.add,
-                        isEnabled: enableNextButton(),
-                        accessibilityIdentifier: viewState.state.isEdited
-                            ? "metric.form.save"
-                            : "metric.form.add"
-                    ) {
-                        guard let metric = Metric(
-                            formState: viewState.state,
-                            requestState: requestViewState.state
-                        ) else {
-                            showSaveError = true
-                            return
-                        }
-                        action(metric)
-                    }
-                })
-                .padding()
             }
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .safeAreaInset(edge: .bottom) {
+                PrimaryActionButton(
+                    title: viewState.state.isEdited
+                        ? AnyMetricsStrings.Addmetric.Button.save
+                        : AnyMetricsStrings.Addmetric.Button.add,
+                    isEnabled: importTask == nil && enableNextButton(),
+                    accessibilityIdentifier: viewState.state.isEdited
+                        ? "metric.form.save"
+                        : "metric.form.add"
+                ) {
+                    guard let metric = Metric(
+                        formState: viewState.state,
+                        requestState: requestViewState.state
+                    ) else {
+                        showSaveError = true
+                        return
+                    }
+                    action(metric)
+                }
+                .padding()
+                .background(Color(uiColor: .systemGroupedBackground))
+            }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(screenTitle)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("metric.form.display")
@@ -130,6 +149,8 @@ extension MetricFormView {
                 scheduleDismissLock()
             }
             .onDisappear {
+                importTask?.cancel()
+                importTask = nil
                 dismissLockWorkItem?.cancel()
                 dismissLockWorkItem = nil
             }
@@ -138,12 +159,22 @@ extension MetricFormView {
             }
         }
 
+        private func labelField(_ label: String, placeholder: String, text: Binding<String>) -> some View {
+            let stacked = dynamicTypeSize.isAccessibilitySize
+            let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            return layout {
+                Text(label)
+                TextField(placeholder, text: text)
+                    .multilineTextAlignment(stacked ? .leading : .trailing)
+            }
+        }
+
         private var styleEditorSheet: some View {
             NavigationView {
                 WidgetDesignEditorView(
                     appearance: $editorDraft,
-                    metric: previewMetric(for: viewState.state.widgetDesign, appearance: editorDraft),
-                    metricId: viewState.state.id
+                    metric: previewMetric(appearance: editorDraft),
+                    loadingBackground: $loadingBackground
                 )
                 .navigationTitle(AnyMetricsStrings.Addmetric.Design.editStyle)
                 .navigationBarTitleDisplayMode(.inline)
@@ -155,11 +186,12 @@ extension MetricFormView {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(AnyMetricsStrings.Common.save) {
-                            var custom = editorDraft
-                            custom.presetId = WidgetAppearancePreset.custom.rawValue
-                            viewState.trigger(.setWidgetAppearance(custom))
+                            if editorDraft != viewState.state.widgetAppearance {
+                                viewState.trigger(.setWidgetAppearance(editorDraft))
+                            }
                             showStyleEditor = false
                         }
+                        .disabled(loadingBackground)
                     }
                 }
                 .tint(AnyMetricsAsset.Assets.baseText.swiftUIColor)
@@ -169,10 +201,7 @@ extension MetricFormView {
 
         private var selectedDesignPreview: some View {
             designPreview(
-                metric: previewMetric(
-                    for: viewState.state.widgetDesign,
-                    appearance: viewState.state.widgetAppearance
-                ),
+                metric: previewMetric(appearance: viewState.state.widgetAppearance),
                 size: Constants.metricViewSize
             )
             .padding(.bottom, 4)
@@ -228,64 +257,18 @@ extension MetricFormView {
             DispatchQueue.main.async(execute: present)
         }
 
-        private func previewMetric(
-            for design: WidgetDesign,
-            appearance: WidgetAppearance? = nil
-        ) -> Metric {
-            let formState = viewState.state
-            let requestState = requestViewState.state
-            let resolvedAppearance = appearance ?? formState.widgetAppearance
-
-            var resultWithError = formState.resultWithError
-            var result = formState.result.isEmpty ? previewPlaceholderValue : formState.result
-            var imagePath: String?
-            if requestState.resultKind == .image {
-                imagePath = previewImagePath
-                result = ""
-                resultWithError = imagePath == nil
-            }
-
-            return Metric(
-                id: formState.id,
-                title: formState.title.isEmpty ? "—" : formState.title,
-                measure: formState.measure,
-                type: requestState.typeMetric,
-                resultKind: requestState.resultKind,
-                result: result,
-                resultImagePath: imagePath,
-                resultWithError: resultWithError,
-                formatter: .init(format: formState.formatType, length: formState.maxLengthValue),
-                rules: .init(
-                    parseRules: formState.parseRules,
-                    type: formState.typeRule,
-                    value: formState.parseConfigurationValue,
-                    caseSensitive: formState.caseSensitive),
-                updated: Date().addingTimeInterval(-180),
-                widgetDesign: design,
-                widgetAppearance: resolvedAppearance
-            )
-        }
-
-        private var previewPlaceholderValue: String {
-            switch requestViewState.state.typeMetric {
-            case .checkStatus:
-                return viewState.state.resultWithError ? "false" : "true"
-            default:
-                return "1,234"
-            }
+        private func previewMetric(appearance: WidgetAppearance) -> Metric {
+            var form = viewState.state
+            if form.titleIsEmpty { form.title = "—" }
+            form.widgetAppearance = appearance
+            return Metric(formState: form, requestState: requestViewState.state, preview: preview)
+                ?? .empty(id: form.id)
         }
 
         private func refreshPreviewImagePath() {
-            guard requestViewState.state.resultKind == .image,
-                  let data = requestViewState.state.responseImageData
-            else {
-                previewImagePath = nil
-                return
+            if let data = requestViewState.state.responseImageData {
+                preview.update(data)
             }
-            previewImagePath = try? MetricResultImageStore.shared.save(
-                data: data,
-                metricId: viewState.state.id
-            )
         }
 
         private func scheduleDismissLock() {
@@ -306,20 +289,17 @@ extension MetricFormView {
                     styleImportError = AnyMetricsStrings.Addmetric.Design.importStyleError
                     return
                 }
-                let accessed = url.startAccessingSecurityScopedResource()
-                defer {
-                    if accessed {
-                        url.stopAccessingSecurityScopedResource()
+                importTask?.cancel()
+                importTask = Task { @MainActor in
+                    defer { if !Task.isCancelled { importTask = nil } }
+                    do {
+                        let appearance = try await WidgetStyleImport.load(from: url)
+                        try Task.checkCancellation()
+                        viewState.trigger(.setWidgetAppearance(appearance))
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        styleImportError = AnyMetricsStrings.Addmetric.Design.importStyleError
                     }
-                }
-                do {
-                    let data = try Data(contentsOf: url)
-                    var appearance = try WidgetStyleImport.parse(data: data)
-                    try appearance.materializeImportedImages(metricId: viewState.state.id)
-                    appearance.presetId = WidgetAppearancePreset.custom.rawValue
-                    viewState.trigger(.setWidgetAppearance(appearance))
-                } catch {
-                    styleImportError = AnyMetricsStrings.Addmetric.Design.importStyleError
                 }
             }
         }

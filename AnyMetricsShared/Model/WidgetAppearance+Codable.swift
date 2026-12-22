@@ -4,13 +4,14 @@ import Foundation
 
 extension WidgetAppearance {
     enum CodingKeys: String, CodingKey {
-        case version, presetId, automaticPaletteIndex, small, medium
+        case version, presetId, syncSizes, automaticPaletteIndex, small, medium
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? WidgetAppearance.currentVersion
         presetId = try container.decodeIfPresent(String.self, forKey: .presetId)
+        syncSizes = try container.decodeIfPresent(Bool.self, forKey: .syncSizes)
         automaticPaletteIndex = try container.decodeIfPresent(Int.self, forKey: .automaticPaletteIndex)
         small = try container.decode(WidgetSizeAppearance.self, forKey: .small)
         medium = try container.decode(WidgetSizeAppearance.self, forKey: .medium)

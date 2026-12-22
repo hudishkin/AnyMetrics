@@ -90,15 +90,26 @@ open class MetricStore {
     @discardableResult
     public func saveRefresh(_ metric: Metric) -> Metric {
         guard let existing = metrics[metric.id] else { return metric }
+        // A refresh begun before an edit cannot replace the saved query or design.
+        guard !MetricHistoryStore.shouldReset(existing: existing, incoming: metric) else { return existing }
         guard !Self.shouldKeepStored(existing, insteadOf: metric) else { return existing }
+        var refreshed = existing
         if metric.refreshFailed {
-            var refreshed = existing
             refreshed.markRefreshFailed()
             addMetric(metric: refreshed, recordHistory: false)
             return refreshed
         }
-        addMetric(metric: metric, recordHistory: metric.updated != existing.updated)
-        return metrics[metric.id] ?? metric
+        refreshed.result = metric.result
+        refreshed.resultWithError = metric.resultWithError
+        refreshed.resultImagePath = metric.resultImagePath
+        refreshed.refreshFailed = metric.refreshFailed
+        refreshed.updated = metric.updated
+        if existing.widgetAppearance?.containsURLImages == true,
+           metric.widgetAppearance?.containsURLImages == false {
+            refreshed.widgetAppearance = metric.widgetAppearance
+        }
+        addMetric(metric: refreshed, recordHistory: refreshed.updated != existing.updated)
+        return metrics[metric.id] ?? refreshed
     }
 
     public static func shouldKeepStored(_ stored: Metric, insteadOf incoming: Metric) -> Bool {
@@ -106,6 +117,17 @@ open class MetricStore {
         // A failure retains the date of the last success. Only a strictly newer
         // measurement supersedes the request that just finished.
         return storedUpdated > (incoming.updated ?? .distantPast)
+    }
+
+    // WidgetKit immediately reloads after a form save. Reuse that snapshot even for
+    // a theme-only edit or a failed test, without changing the last measurement date.
+    public func deferWidgetFetchAfterFormSave(id: UUID, now: Date = Date()) {
+        defaults?.set(now, forKey: "\(key).formSave.\(id)")
+    }
+
+    public func shouldUseFormSnapshot(id: UUID, now: Date = Date()) -> Bool {
+        guard let saved = defaults?.object(forKey: "\(key).formSave.\(id)") as? Date else { return false }
+        return (0..<300).contains(now.timeIntervalSince(saved))
     }
 
     public func removeMetric(id: UUID) {
@@ -119,6 +141,7 @@ open class MetricStore {
     public func removeFromLibrary(id: UUID) {
         var localMetrics = metrics
         guard localMetrics[id] != nil else { return }
+        defaults?.removeObject(forKey: "\(key).formSave.\(id)")
         localMetrics[id] = nil
         metrics = localMetrics
     }

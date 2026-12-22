@@ -69,7 +69,7 @@ public enum MetricDisplayHelpers {
     public static func showsStaleValue(for metric: Metric) -> Bool {
         guard metric.refreshFailed, metric.resultKind != .image else { return false }
         if metric.type == .checkStatus || ((metric.rules?.type ?? .none) != .none) {
-            return true
+            return metric.updated != nil
         }
         return !metric.result.isEmpty
     }

@@ -19,36 +19,31 @@ enum HTTPMethodType: String, Equatable, CaseIterable {
     }
 }
 
-enum RefreshInterval: Int, CaseIterable, Identifiable {
-    case bySystem = 0
-    case minutes15 = 900
-    case minutes30 = 1800
-    case hour1 = 3600
-    case hours3 = 10800
-    case hours6 = 21600
-    case hours12 = 43200
+struct RefreshInterval: Hashable, Identifiable, Sendable {
+    let interval: Int?
+    var id: Int? { interval }
 
-    var id: Int { rawValue }
+    static let bySystem = Self(from: nil)
+    static let allCases = [nil, 900, 1800, 3600, 10800, 21600, 43200].map(Self.init(from:))
 
-    var interval: Int? {
-        self == .bySystem ? nil : rawValue
+    init(from seconds: Int?) { interval = seconds }
+
+    var choices: [Self] {
+        Self.allCases.contains(self) ? Self.allCases : Self.allCases + [self]
     }
 
     var localizedString: String {
-        switch self {
-        case .bySystem:  return AnyMetricsStrings.Addmetric.Field.refreshIntervalBySystem
-        case .minutes15: return AnyMetricsStrings.Addmetric.Field.refreshInterval15min
-        case .minutes30: return AnyMetricsStrings.Addmetric.Field.refreshInterval30min
-        case .hour1:     return AnyMetricsStrings.Addmetric.Field.refreshInterval1h
-        case .hours3:    return AnyMetricsStrings.Addmetric.Field.refreshInterval3h
-        case .hours6:    return AnyMetricsStrings.Addmetric.Field.refreshInterval6h
-        case .hours12:   return AnyMetricsStrings.Addmetric.Field.refreshInterval12h
+        typealias Field = AnyMetricsStrings.Addmetric.Field
+        switch interval {
+        case nil: return Field.refreshIntervalBySystem
+        case 900: return Field.refreshInterval15min
+        case 1800: return Field.refreshInterval30min
+        case 3600: return Field.refreshInterval1h
+        case 10800: return Field.refreshInterval3h
+        case 21600: return Field.refreshInterval6h
+        case 43200: return Field.refreshInterval12h
+        case let seconds?: return Field.intervalSeconds(seconds)
         }
-    }
-
-    init(from seconds: Int?) {
-        guard let seconds else { self = .bySystem; return }
-        self = RefreshInterval(rawValue: seconds) ?? .bySystem
     }
 }
 
@@ -64,36 +59,81 @@ extension MetricFormView {
         var typeRule: ParseRules.RuleType = .none
         var parseConfigurationValue: String = ""
         var caseSensitive: Bool = false
-        var paramEqualTo: String = ""
+        var original: Metric?
+        var valueKind: MetricValueKind = .auto
+        var fraction: Int?
+        var evaluatedAt: Date?
+        var comparisonOperand: String?
         var parseRules: String = ""
         var result: String = ""
         var formatType: MetricFormatterType = .none
         var maxLengthValue: Int = DEFAULT_LENGTH_VALUE
-        var resultWithError: Bool = true
-        var isEdited: Bool = false
+        var resultWithError = false
+        var isEdited: Bool { !isNew }
         var hasParseRuleError: Bool = false
         var parseErrorMessage: String = ""
         var widgetDesign: WidgetDesign = .roundedCard
         var widgetAppearance: WidgetAppearance = .roundedCard
-        /// Last edited/imported custom look; kept when browsing presets so it can be reselected.
-        var savedCustomAppearance: WidgetAppearance?
+        var imageDefaultApplied = false
         var created: Date = Date()
         var author: String?
         var description: String?
         var website: URL?
-        /// Preserved from AI/import; not edited in the form UI yet.
         var schemaVersion: Int = 1
         var pipeline: TransformPipeline?
+
+        var usesPipeline: Bool {
+            guard let pipeline else { return false }
+            return pipeline.schemaVersion >= 2 && !pipeline.transforms.isEmpty
+        }
+
+        var formatter: MetricValueFormatter {
+            .init(format: formatType, length: maxLengthValue, fraction: fraction)
+        }
+
+        var rules: ParseRules {
+            .init(parseRules: parseRules, type: typeRule, value: parseConfigurationValue, caseSensitive: caseSensitive)
+        }
+
+        var titleIsEmpty: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+        func canAdvance(_ request: RequestFormView.VState) -> Bool {
+            guard request.requestStatus == .success || request.requestStatus == .error,
+                  !request.invalidHead else { return false }
+            if request.resultKind == .image { return request.requestStatus == .error || request.responseImageData != nil }
+            if request.checksStatus { return request.requestStatus == .error || request.httpStatusOK != nil }
+            guard typeRule != .contains || !parseConfigurationValue.isEmpty else { return false }
+            let hasPath = !parseRules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard hasPath || request.isScalar || (usesPipeline && request.typeMetric != .web) else { return false }
+            if request.requestStatus == .error { return true }
+            return !hasParseRuleError && evaluatedAt == request.completedAt
+        }
+
+        mutating func setAppearance(_ appearance: WidgetAppearance) {
+            widgetAppearance = appearance
+            widgetDesign = appearance.matchingWidgetDesign ?? appearance.compatibleWidgetDesign(previous: widgetDesign)
+            imageDefaultApplied = false
+        }
+
+        mutating func prepareAppearance(for kind: MetricResultKind) {
+            if kind == .image, !widgetAppearance.isCustom {
+                widgetAppearance.applyImageResultPresentation()
+                imageDefaultApplied = true
+            } else if kind == .content, imageDefaultApplied {
+                widgetAppearance = .preset(widgetDesign)
+                imageDefaultApplied = false
+            }
+        }
     }
 
     enum VAction: ActionProtocol {
-        case updateValue(rule: String? = nil, length: Int? = nil)
+        case syncResponse(RequestFormView.VState)
+        case useManualPath
         case setTitle(String)
         case setMeasure(String)
         case setTypeRule(ParseRules.RuleType)
         case setParseConfigurationValue(String)
         case setCaseSensitive(Bool)
-        case setParamEqualTo(String)
         case setParseRules(String)
         case setFormatType(MetricFormatterType)
         case setMaxLengthValue(Int)
@@ -109,19 +149,9 @@ extension MetricFormView {
 extension Metric {
 
     static func canSave(from formState: MetricFormView.VState, requestState: RequestFormView.VState) -> Bool {
-        guard requestState.requestUrl.requestURL != nil else {
-            return false
-        }
-        let title = formState.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else {
-            return false
-        }
-        if requestState.resultKind == .image {
-            return true
-        }
-        if requestState.typeMetric == .checkStatus { return true }
-        if formState.pipeline != nil, formState.schemaVersion >= 2 { return true }
-        return !formState.parseRules.isEmpty
+        guard !formState.titleIsEmpty else { return false }
+        if requestState.requestStatus == .none, formState.original != nil { return true }
+        return requestState.requestUrl.requestURL != nil && formState.canAdvance(requestState)
     }
 
     /// Suggested title from the request URL host (e.g. `api.example.com`).
@@ -135,66 +165,79 @@ extension Metric {
         return host
     }
 
-    init?(formState: MetricFormView.VState, requestState: RequestFormView.VState) {
-        guard Self.canSave(from: formState, requestState: requestState),
-              let url = requestState.requestUrl.requestURL
-        else { return nil }
-
+    init?(
+        formState: MetricFormView.VState,
+        requestState: RequestFormView.VState,
+        preview: MetricImagePreview? = nil
+    ) {
+        guard Self.canSave(from: formState, requestState: requestState) else { return nil }
         let title = formState.title.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        var imagePath: String?
-        if requestState.resultKind == .image, let data = requestState.responseImageData {
-            imagePath = try? MetricResultImageStore.shared.save(data: data, metricId: formState.id)
-        }
-
         var appearance = formState.widgetAppearance
-        // Default image metrics to result-as-background, but never override a custom
-        // design (e.g. photo/URL fill or "use as background" turned off in the editor).
-        if requestState.resultKind == .image,
-           !appearance.isCustom,
-           !appearance.small.background.usesResultImageAsBackground,
-           !appearance.medium.background.usesResultImageAsBackground {
-            appearance.applyImageResultPresentation()
+        if preview == nil {
+            do {
+                appearance = try appearance.preparingForFormSave(metricId: formState.id)
+                // URL imports have already been loaded asynchronously in the editor.
+                guard !appearance.containsURLImages else { return nil }
+                if appearance.containsBase64Images {
+                    try appearance.materializeImportedImages(metricId: formState.id)
+                }
+            } catch { return nil }
+        }
+        if requestState.requestStatus == .none, var original = formState.original {
+            original.title = title
+            original.measure = formState.measure
+            original.widgetAppearance = appearance
+            original.widgetDesign = formState.widgetDesign
+            self = original
+            return
         }
 
-        self.init(
-            id: formState.id,
-            title: title,
-            measure: formState.measure,
-            type: requestState.typeMetric,
-            resultKind: requestState.resultKind,
-            result: requestState.resultKind == .image ? "" : formState.result,
-            resultImagePath: imagePath,
-            resultWithError: requestState.resultKind == .image
-                ? imagePath == nil
-                : formState.resultWithError,
-            request: RequestData(
-                headers: requestState.httpHeaders,
-                method: requestState.httpMethodType.rawValue,
-                url: url,
-                timeout: requestState.timeout,
-                requestBody: requestState.httpMethodType.hasBody && !requestState.requestBody.isEmpty
-                    ? requestState.requestBody
-                    : nil),
-            formatter: .init(
-                format: formState.formatType,
-                length: formState.maxLengthValue),
-            rules: .init(
-                parseRules: formState.parseRules,
-                type: formState.typeRule,
-                value: formState.parseConfigurationValue,
-                caseSensitive: formState.caseSensitive),
-            schemaVersion: formState.schemaVersion,
-            pipeline: formState.pipeline,
-            created: formState.created,
-            updated: formState.isNew ? nil : Date(),
-            author: formState.author,
-            description: formState.description,
-            website: formState.website,
-            interval: requestState.refreshInterval.interval,
-            widgetDesign: appearance.compatibleWidgetDesign(previous: formState.widgetDesign),
-            widgetAppearance: appearance
+        guard let url = requestState.requestUrl.requestURL else { return nil }
+        let request = RequestData(
+            headers: requestState.httpHeaders,
+            method: requestState.httpMethodType.rawValue,
+            url: url,
+            timeout: requestState.timeout,
+            requestBody: requestState.httpMethodType.hasBody && !requestState.requestBody.isEmpty
+                ? requestState.requestBody : nil
         )
+        self.init(
+            id: formState.id, title: title, measure: formState.measure, type: requestState.typeMetric,
+            resultKind: requestState.resultKind, valueKind: formState.valueKind,
+            request: request, formatter: formState.formatter, rules: formState.rules,
+            schemaVersion: formState.schemaVersion, pipeline: formState.pipeline,
+            created: formState.created, author: formState.author,
+            description: formState.description, website: formState.website,
+            interval: requestState.refreshInterval.interval,
+            widgetDesign: formState.widgetDesign, widgetAppearance: appearance
+        )
+        guard requestState.requestStatus == .success else {
+            if let original = formState.original, !MetricHistoryStore.shouldReset(existing: original, incoming: self) {
+                result = original.result
+                resultImagePath = original.resultImagePath
+                resultWithError = original.resultWithError
+                updated = original.updated
+            }
+            markRefreshFailed()
+            return
+        }
+        updated = requestState.completedAt
+        if requestState.resultKind == .image {
+            if let preview {
+                resultImagePath = preview.path
+                return
+            }
+            guard let image = requestState.responseImageData,
+                  let path = try? MetricResultImageStore.shared.save(data: image, metricId: formState.id)
+            else { return nil }
+            resultImagePath = path
+        } else if requestState.checksStatus {
+            guard let ok = requestState.httpStatusOK else { return nil }
+            resultWithError = !ok
+        } else {
+            result = formState.result
+            resultWithError = formState.resultWithError
+        }
     }
 
     static func empty(id: UUID = .init()) -> Metric {

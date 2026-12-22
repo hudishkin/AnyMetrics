@@ -178,6 +178,7 @@ public final class MetricHistoryStore: @unchecked Sendable {
         existing.type != incoming.type
             || existing.resultKind != incoming.resultKind
             || existing.valueKind != incoming.valueKind
+            || existing.pipeline != incoming.pipeline
             || !sameRequest(existing.request, incoming.request)
             || !sameRules(existing.rules, incoming.rules)
             || !sameFormatter(existing.formatter, incoming.formatter)

@@ -44,9 +44,10 @@ struct WidgetDesignEditorView: View {
         case background
     }
 
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var appearance: WidgetAppearance
     let metric: Metric
-    let metricId: UUID
+    @Binding var loadingBackground: Bool
 
     @State private var sizeKey: WidgetSizeKey = .small
     @State private var editorTab: EditorTab = .text
@@ -67,13 +68,12 @@ struct WidgetDesignEditorView: View {
     ]
     @State private var elementTextColor = Color.primary
     @State private var isSyncingControls = false
-    @State private var backgroundURLTask: URLSessionDataTask?
-    @State private var backgroundURLRequestID = UUID()
+    @State private var backgroundURLTask: Task<Void, Never>?
+    @State private var downloadedImage: WidgetImageRef?
     @State private var backgroundApplyError: String?
     @State private var showLayoutSettings = false
-    @State private var syncSizes = true
-    /// Source image path already copied onto a size, so live sync does not write a new file each frame.
-    @State private var copiedImageSourcePath: [WidgetSizeKey: String] = [:]
+    private var syncSizes: Bool { appearance.shouldSyncSizes }
+    @State private var nextGroup = 0
     @State private var undoStack: [WidgetSizeKey: SizeHistory] = [:]
     /// Appearance before the current drag, pinch, slider, or color gesture.
     @State private var editBaseline: WidgetAppearance?
@@ -196,12 +196,12 @@ struct WidgetDesignEditorView: View {
             syncControlsFromAppearance()
         }
         .onDisappear {
-            backgroundURLTask?.cancel()
-            backgroundURLTask = nil
+            cancelBackgroundLoad()
             colorCommit?.cancel()
             colorCommit = nil
         }
         .onChange(of: sizeKey) { _ in
+            cancelBackgroundLoad()
             commitBaseline()
             dragOrigins = [:]
             imagePanOrigins = [:]
@@ -215,6 +215,7 @@ struct WidgetDesignEditorView: View {
                 ensureTextSelection()
             }
         }
+        .onChange(of: colorScheme) { _ in syncControlsFromAppearance() }
         .onChange(of: selectedKind) { _ in
             syncControlsFromAppearance()
         }
@@ -467,7 +468,7 @@ struct WidgetDesignEditorView: View {
             sizeKey: sizeKey,
             useGlassEffect: false,
             matchWidgetMetrics: true,
-            updatedAt: metric.updated ?? Date().addingTimeInterval(-120),
+            updatedAt: metric.updated,
             isEditing: true,
             selectedKind: editorTab == .text ? selectedKind : nil,
             onSelect: { kind in
@@ -699,6 +700,7 @@ struct WidgetDesignEditorView: View {
             }
 
             Button {
+                cancelBackgroundLoad()
                 showPhotoPicker = true
             } label: {
                 HStack(spacing: Constants.controlSpacing) {
@@ -715,10 +717,14 @@ struct WidgetDesignEditorView: View {
             .buttonStyle(.plain)
 
             DisclosureGroup(isExpanded: $showURLField) {
+                if loadingBackground {
+                    ProgressView(L10n.imageLoading)
+                }
                 HStack {
                     TextField(L10n.bgUrlPlaceholder, text: $backgroundURLText)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
+                        .onChange(of: backgroundURLText) { _ in cancelBackgroundLoad() }
                         .disableAutocorrection(true)
                     Button(L10n.bgApplyUrl) {
                         applyBackgroundURL(backgroundURLText)
@@ -768,6 +774,7 @@ struct WidgetDesignEditorView: View {
         Binding(
             get: { sizeAppearance.background.usesResultImageAsBackground },
             set: { enabled in
+                cancelBackgroundLoad()
                 mutateSize { size in
                     if enabled {
                         size.applyImageResultPresentation()
@@ -894,36 +901,21 @@ struct WidgetDesignEditorView: View {
         if colors.count == 3 {
             gradientStops = colors
         }
-        setFill(.gradient(WidgetGradientSpec(
-            colors: style.colors.map { .hex($0) },
-            startX: 1,
-            startY: 0,
-            endX: 0,
-            endY: 1,
-            mesh: style.mesh
-        )))
-        guard style.usesDarkText else { return }
-        mutateSize { size in
-            for kind in WidgetElementKind.allCases {
-                size.updateElement(kind: kind) { element in
-                    switch kind {
-                    case .title, .value:
-                        element.color = .hex("#1C1917")
-                    case .measure, .updated:
-                        element.color = .hex("#B31C1917")
-                    }
-                }
-            }
-        }
+        cancelBackgroundLoad()
+        commitBaseline()
+        mutateSize { $0.applyGradient(style) }
+        syncControlsFromAppearance()
     }
 
     private func selectPresetGradients() {
+        cancelBackgroundLoad()
         guard !showsPresetGradients else { return }
         guard let style = StarterMetric.QuoteStyle.allCases.first else { return }
         applyPreset(style)
     }
 
     private func beginCustomGradient() {
+        cancelBackgroundLoad()
         guard !isCustomGradient else { return }
         let colors = ["#1C1C1E", "#3A3A3C", "#8E8E93"]
         gradientStops = colors.compactMap { Color(hex: $0) }
@@ -1003,8 +995,9 @@ struct WidgetDesignEditorView: View {
     }
 
     private var isRemoteImageBackground: Bool {
-        if case .image(.url) = sizeAppearance.background.fill { return true }
-        return false
+        guard case .image(let ref) = sizeAppearance.background.fill else { return false }
+        if case .url = ref { return true }
+        return ref == downloadedImage
     }
 
     private var imageContentModeBinding: Binding<WidgetImageContentMode> {
@@ -1075,13 +1068,7 @@ struct WidgetDesignEditorView: View {
 
     /// Matches the renderer when the element has no saved face yet.
     private func selectedFontDesign(for kind: WidgetElementKind) -> WidgetFontDesign {
-        if let stored = sizeAppearance.element(kind: kind)?.fontDesign {
-            return stored
-        }
-        guard kind == .value else { return .system }
-        let isStatus = metric.type == .checkStatus || ((metric.rules?.type ?? .none) != .none)
-        if isStatus { return .rounded }
-        return metric.result.count >= 15 ? .system : .monospaced
+        sizeAppearance.element(kind: kind)?.resolvedFontDesign(for: metric, palette: palette) ?? .system
     }
 
     private func fontScaleControls(for kind: WidgetElementKind) -> some View {
@@ -1217,12 +1204,17 @@ struct WidgetDesignEditorView: View {
         if case .image(.url(let url)) = sizeAppearance.background.fill {
             backgroundURLText = url
             showURLField = true
-            // Legacy persisted URL fills: materialize to App Group file.
-            applyBackgroundURL(url)
         }
         if let selectedKind,
            let spec = sizeAppearance.element(kind: selectedKind)?.color {
-            elementTextColor = Color(widgetColorSpec: spec) ?? palette.textColor
+            switch spec {
+            case .adaptive(let token):
+                elementTextColor = token.resolvedColor(for: metric, fill: sizeAppearance.background.fill, palette: palette)
+            case .adaptiveHex(let light, let dark):
+                elementTextColor = Color(hex: colorScheme == .dark ? dark : light) ?? palette.textColor
+            case .hex(let value):
+                elementTextColor = Color(hex: value) ?? palette.textColor
+            }
         }
         DispatchQueue.main.async {
             isSyncingControls = false
@@ -1300,7 +1292,8 @@ struct WidgetDesignEditorView: View {
             baseline.appearance(for: $0) != appearance.appearance(for: $0)
         }
         guard !keys.isEmpty else { return }
-        let group = (undoStack.values.flatMap(\.undo).map(\.group).max() ?? 0) + 1
+        nextGroup += 1
+        let group = nextGroup
         for key in keys {
             pushUndo(baseline.appearance(for: key), for: key, group: group)
         }
@@ -1328,6 +1321,7 @@ struct WidgetDesignEditorView: View {
     }
 
     private func undoAppearance() {
+        cancelBackgroundLoad()
         commitBaseline()
         if syncSizes {
             restoreGroupedStep(fromUndo: true)
@@ -1337,6 +1331,7 @@ struct WidgetDesignEditorView: View {
     }
 
     private func redoAppearance() {
+        cancelBackgroundLoad()
         let hadOpenEdit = editBaseline != nil
         commitBaseline()
         if hadOpenEdit { return }
@@ -1371,11 +1366,11 @@ struct WidgetDesignEditorView: View {
     }
 
     private func restoreGroupedStep(fromUndo: Bool) {
-        let group = WidgetSizeKey.allCases.compactMap { key -> Int? in
+        let groups = WidgetSizeKey.allCases.compactMap { key -> Int? in
             let bucket = undoStack[key]
             return fromUndo ? bucket?.undo.last?.group : bucket?.redo.last?.group
-        }.max()
-        guard let group else { return }
+        }
+        guard let group = fromUndo ? groups.max() : groups.min() else { return }
         var copy = appearance
         for key in WidgetSizeKey.allCases {
             var bucket = undoStack[key] ?? SizeHistory()
@@ -1419,10 +1414,12 @@ struct WidgetDesignEditorView: View {
         var copy = appearance
         var size = copy.appearance(for: sizeKey)
         update(&size)
+        guard size != copy.appearance(for: sizeKey) else { return }
+        copy.syncSizes = syncSizes
         copy.setAppearance(size, for: sizeKey)
         if syncSizes {
             let target: WidgetSizeKey = sizeKey == .small ? .medium : .small
-            copy = copiedAppearance(from: sizeKey, to: target, in: copy, reportError: false)
+            copy = copiedAppearance(from: sizeKey, to: target, in: copy)
         }
         storeAppearance(copy)
     }
@@ -1507,9 +1504,13 @@ struct WidgetDesignEditorView: View {
     }
 
     private func setFill(_ fill: WidgetBackgroundFill) {
+        cancelBackgroundLoad()
         mutateSize { size in
             size.background.usesResultImageAsBackground = false
             size.background.fill = fill
+            if fill == .statusGradient || fill == .system {
+                size.applyPalette(WidgetAppearance.roundedCard.small)
+            }
             if case .system = fill {
                 size.background.usesGlassEffect = false
             }
@@ -1520,18 +1521,25 @@ struct WidgetDesignEditorView: View {
         Binding(
             get: { syncSizes },
             set: { enabled in
-                syncSizes = enabled
-                guard enabled else { return }
-                let target: WidgetSizeKey = sizeKey == .small ? .medium : .small
-                storeAppearance(copiedAppearance(from: sizeKey, to: target, in: appearance, reportError: true))
+                cancelBackgroundLoad()
+                commitBaseline()
+                var copy = appearance
+                copy.syncSizes = enabled
+                if enabled {
+                    let target: WidgetSizeKey = sizeKey == .small ? .medium : .small
+                    copy = copiedAppearance(from: sizeKey, to: target, in: copy)
+                }
+                storeAppearance(copy)
                 ImpactHelper.success()
             }
         )
     }
 
     private func copyLayout(to target: WidgetSizeKey) {
+        cancelBackgroundLoad()
+        commitBaseline()
         let source: WidgetSizeKey = target == .small ? .medium : .small
-        storeAppearance(copiedAppearance(from: source, to: target, in: appearance, reportError: true))
+        storeAppearance(copiedAppearance(from: source, to: target, in: appearance))
         ImpactHelper.success()
         withAnimation(.easeInOut(duration: 0.25)) {
             sizeKey = target
@@ -1541,8 +1549,7 @@ struct WidgetDesignEditorView: View {
     private func copiedAppearance(
         from sourceKey: WidgetSizeKey,
         to targetKey: WidgetSizeKey,
-        in appearance: WidgetAppearance,
-        reportError: Bool
+        in appearance: WidgetAppearance
     ) -> WidgetAppearance {
         var copy = appearance
         var source = copy.appearance(for: sourceKey)
@@ -1551,37 +1558,24 @@ struct WidgetDesignEditorView: View {
         } else if copy.small.background.shape == .circle {
             source.background.shape = .circle
         }
-        if case .image(.file(let path)) = source.background.fill {
-            let targetFill = copy.appearance(for: targetKey).background.fill
-            let targetHasFile: Bool = {
-                if case .image(.file) = targetFill { return true }
-                return false
-            }()
-            if !reportError, copiedImageSourcePath[targetKey] == path, targetHasFile {
-                source.background.fill = targetFill
-            } else if let image = WidgetBackgroundStore.shared.loadImage(relativePath: path),
-                      let newPath = try? WidgetBackgroundStore.shared.saveImage(image, metricId: metricId, size: targetKey) {
-                source.background.fill = .image(.file(newPath))
-                copiedImageSourcePath[targetKey] = path
-            } else {
-                source.background.fill = .system
-                if reportError {
-                    backgroundApplyError = L10n.importStyleError
-                }
-            }
-        }
+        // The reference is immutable while editing. Save creates an independent file for the target.
         copy.setAppearance(source, for: targetKey)
         return copy
     }
 
     private func applyBackgroundImage(_ image: UIImage) {
-        guard let path = try? WidgetBackgroundStore.shared.saveImage(image, metricId: metricId, size: sizeKey) else {
+        guard let ref = try? WidgetStyleImport.draftImage(image) else {
             backgroundApplyError = L10n.importStyleError
             return
         }
+        applyImageDraft(ref)
+    }
+
+    private func applyImageDraft(_ ref: WidgetImageRef) {
+        commitBaseline()
         mutateSize { size in
             size.background.usesResultImageAsBackground = false
-            size.background.fill = .image(.file(path))
+            size.background.fill = .image(ref)
             size.background.imageContentMode = .fill
             size.background.imageScale = WidgetBackgroundSpec.defaultImageScale
             size.background.imageOffsetX = 0
@@ -1589,33 +1583,33 @@ struct WidgetDesignEditorView: View {
         }
     }
 
-    private func applyBackgroundURL(_ raw: String) {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https"
-        else {
-            backgroundApplyError = L10n.importStyleError
-            return
-        }
+    private func cancelBackgroundLoad() {
         backgroundURLTask?.cancel()
-        let requestID = UUID()
-        backgroundURLRequestID = requestID
-        let task = URLSession.shared.dataTask(with: url) { data, _, _ in
-            guard let data, let image = UIImage(data: data) else {
-                DispatchQueue.main.async {
-                    guard backgroundURLRequestID == requestID else { return }
-                    backgroundApplyError = L10n.importStyleError
+        backgroundURLTask = nil
+        loadingBackground = false
+    }
+
+    private func applyBackgroundURL(_ raw: String) {
+        cancelBackgroundLoad()
+        let target = sizeKey
+        loadingBackground = true
+        backgroundURLTask = Task { @MainActor in
+            defer {
+                if !Task.isCancelled {
+                    loadingBackground = false
+                    backgroundURLTask = nil
                 }
-                return
             }
-            DispatchQueue.main.async {
-                guard backgroundURLRequestID == requestID else { return }
-                applyBackgroundImage(image)
+            do {
+                let image = try await WidgetStyleImport.draftImage(.url(raw))
+                guard !Task.isCancelled, target == sizeKey else { return }
+                downloadedImage = image
+                applyImageDraft(image)
+            } catch {
+                guard !Task.isCancelled else { return }
+                backgroundApplyError = L10n.importStyleError
             }
         }
-        backgroundURLTask = task
-        task.resume()
     }
 
     private enum BackgroundKind {
@@ -1656,18 +1650,43 @@ private struct PhotoLibraryPicker: UIViewControllerRepresentable {
         }
 
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            picker.dismiss(animated: true)
             guard let provider = results.first?.itemProvider,
                   provider.canLoadObject(ofClass: UIImage.self)
             else {
+                picker.dismiss(animated: true)
                 onPick(nil)
                 return
             }
             provider.loadObject(ofClass: UIImage.self) { object, _ in
                 DispatchQueue.main.async {
                     self.onPick(object as? UIImage)
+                    picker.dismiss(animated: true)
                 }
             }
+        }
+    }
+}
+
+extension WidgetSizeAppearance {
+    mutating func applyGradient(_ style: StarterMetric.QuoteStyle) {
+        let template = StarterMetric.appearance(for: style).small
+        background.usesResultImageAsBackground = false
+        background.fill = template.background.fill
+        applyPalette(template)
+    }
+
+    mutating func applyPalette(_ template: WidgetSizeAppearance) {
+        for index in elements.indices {
+            let kind = elements[index].kind
+            guard let color = template.element(kind: kind)?.color else { continue }
+            // Only replace the palette's own colors. Keep user-picked text colors.
+            switch elements[index].color {
+            case .adaptive: break
+            case .hex(let value) where ["#1C1917", "#B31C1917", "#FFFFFF", "#E6FFFFFF"].contains(value.uppercased()):
+                break
+            default: continue
+            }
+            elements[index].color = color
         }
     }
 }

@@ -52,10 +52,10 @@ public final class WidgetBackgroundStore: @unchecked Sendable {
     @discardableResult
     public func saveImage(_ image: UIImage, metricId: UUID, size: WidgetSizeKey) throws -> String {
         let encoded = try Self.encodedImage(image)
-        // Drop stale sibling extensions so path always matches bytes on disk.
-        delete(relativePath: "\(metricId.uuidString)-\(size.rawValue).jpg")
-        delete(relativePath: "\(metricId.uuidString)-\(size.rawValue).png")
-        return try saveData(encoded.data, metricId: metricId, size: size, fileExtension: encoded.fileExtension)
+        let path = try saveData(encoded.data, metricId: metricId, size: size, fileExtension: encoded.fileExtension)
+        let staleExtension = encoded.fileExtension == "jpg" ? "png" : "jpg"
+        delete(relativePath: "\(metricId.uuidString)-\(size.rawValue).\(staleExtension)")
+        return path
     }
 
     public func saveData(_ data: Data, metricId: UUID, size: WidgetSizeKey, fileExtension: String = "jpg") throws -> String {
@@ -130,6 +130,19 @@ public enum WidgetBackgroundStoreError: Error {
 }
 
 public extension WidgetAppearance {
+    /// Snapshot shared source files before either size can replace its own background.
+    func preparingForFormSave(metricId: UUID, store: WidgetBackgroundStore = .shared) throws -> WidgetAppearance {
+        var copy = self
+        for size in WidgetSizeKey.allCases {
+            var layout = appearance(for: size)
+            guard case .image(.file(let path)) = layout.background.fill,
+                  !path.hasPrefix("\(metricId.uuidString)-\(size.rawValue).") else { continue }
+            layout = try layout.preparingForExport(store: store)
+            copy.setAppearance(layout, for: size)
+        }
+        return copy
+    }
+
     /// Inlines file images as base64 for share/export JSON.
     func preparingForExport(store: WidgetBackgroundStore = .shared) throws -> WidgetAppearance {
         var copy = self

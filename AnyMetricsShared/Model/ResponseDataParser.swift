@@ -51,95 +51,99 @@ final class MetricResponseParser {
     }
 
     func parse(_ data: Data?, contentType: String? = nil, url: URL? = nil) throws -> ParseResult {
-        switch type {
-        case .checkStatus:
-            return .status(true)
-        case .json:
-            return try parseJSONLike(data, contentType: contentType, url: url)
-        case .csv, .rss, .atom, .xml:
-            return try parseStructuredFeed(data, declared: type)
-        case .web:
-            guard let value = valueFromHTML(data, rules: rules.parseRules ?? "", formatter: formatter) else {
-                throw ParserError.parseFailed
-            }
-            return rules.parse(value)
+        if type == .checkStatus { return .status(true) }
+        guard let data else {
+            if type == .json, pipeline == nil { return rules.parse("") }
+            throw ParserError.parseFailed
         }
+        let document = try MetricResponseDocument(data: data, type: type, contentType: contentType, url: url)
+        return try document.evaluate(rules: rules, formatter: formatter, pipeline: pipeline)
+    }
+}
+
+/// A decoded response can be evaluated repeatedly while the user edits a rule.
+public struct MetricResponseDocument {
+    private enum Body {
+        case json(JSON, Data)
+        case html(Document)
+        case text(String)
     }
 
-    private func parseJSONLike(_ data: Data?, contentType: String?, url: URL?) throws -> ParseResult {
-        // Auto-detect feed/csv when the recipe still says json but body is not JSON.
-        if let data,
-           let kind = FeedFormats.detect(data: data, contentType: contentType, url: url),
-           (try? JSON(data: data, options: .fragmentsAllowed)) == nil {
-            return try parseStructuredFeed(data, declared: typeMetric(for: kind))
-        }
-        return try parseJSONData(data)
-    }
+    private let body: Body
 
-    private func parseStructuredFeed(_ data: Data?, declared: TypeMetric) throws -> ParseResult {
-        guard let data else { throw ParserError.parseFailed }
+    public init(data: Data, type: TypeMetric, contentType: String? = nil, url: URL? = nil) throws {
         let kind: FeedFormats.Kind
-        switch declared {
+        switch type {
+        case .web:
+            body = .html(try SwiftSoup.parse(String(decoding: data, as: UTF8.self)))
+            return
+        case .json:
+            if let json = try? JSON(data: data, options: .fragmentsAllowed) {
+                body = .json(json, data)
+                return
+            }
+            guard let detected = FeedFormats.detect(data: data, contentType: contentType, url: url) else {
+                // Older recipes can intentionally display a raw text response.
+                body = .text(String(decoding: data, as: UTF8.self))
+                return
+            }
+            kind = detected
         case .csv: kind = .csv
         case .rss: kind = .rss
         case .atom: kind = .atom
         case .xml: kind = .xml
-        default:
-            guard let detected = FeedFormats.detect(data: data) else { throw ParserError.parseFailed }
-            kind = detected
+        case .checkStatus: throw FetcherError.parseFailed
         }
-        let jsonData = try FeedFormats.jsonData(from: data, kind: kind)
-        return try parseJSONData(jsonData)
+        let projected = try FeedFormats.jsonData(from: data, kind: kind)
+        body = .json(try JSON(data: projected), projected)
     }
 
-    private func parseJSONData(_ data: Data?) throws -> ParseResult {
-        if let pipeline, pipeline.schemaVersion >= 2, !pipeline.transforms.isEmpty {
-            guard let data,
-                  let object = try? JSONSerialization.jsonObject(with: data) else {
-                throw ParserError.parseFailed
+    public var isScalar: Bool {
+        guard case .json(let json, _) = body else { return false }
+        return json.type != .array && json.type != .dictionary
+    }
+
+    public var displayText: String? {
+        switch body {
+        case .html(let document): return document.rawData()
+        case .json(let json, let data):
+            return isScalar ? String(decoding: data, as: UTF8.self) : json.rawData()
+        case .text: return nil
+        }
+    }
+
+    public func evaluate(
+        rules: ParseRules,
+        formatter: MetricValueFormatter,
+        pipeline: TransformPipeline?,
+        validatePath: Bool = false
+    ) throws -> ParseResult {
+        let value: String
+        switch body {
+        case .text(let text):
+            guard !validatePath, pipeline?.transforms.isEmpty != false else { throw FetcherError.parseFailed }
+            return rules.parse(text)
+        case .html(let document):
+            guard let text = document.parseValue(by: rules.parseRules ?? "") else { throw FetcherError.parseFailed }
+            value = text
+        case .json(let json, let data):
+            if let pipeline, pipeline.schemaVersion >= 2, !pipeline.transforms.isEmpty {
+                guard case .value(let text) = TransformPipelineEvaluator.evaluate(data: json.object, pipeline: pipeline)
+                else { throw FetcherError.parseFailed }
+                value = text
+            } else if let path = rules.parseRules {
+                if validatePath {
+                    guard let text = DocumentPath.resolveIfPresent(path, in: json) else { throw EvaluationError.missingField }
+                    value = text
+                } else {
+                    value = DocumentPath.resolve(path, in: json)
+                }
+            } else {
+                return rules.parse(String(decoding: data, as: UTF8.self))
             }
-            switch TransformPipelineEvaluator.evaluate(data: object, pipeline: pipeline) {
-            case .value(let text):
-                return rules.parse(formatter.formatValue(text))
-            case .failed:
-                throw ParserError.parseFailed
-            }
         }
-        guard let value = valueFromJSON(data, rules: rules.parseRules, formatter: formatter) else {
-            throw ParserError.parseFailed
-        }
-        return rules.parse(value)
+        return rules.parse(formatter.formatValue(value))
     }
 
-    private func valueFromJSON(
-        _ data: Data?,
-        rules: String?,
-        formatter: MetricFormatter?) -> String? {
-        guard let data = data else { return "" }
-        // Bare scalars (`870000`, `"ok"`) parse like the server's JSON.parse.
-        if let json = try? JSON(data: data, options: .fragmentsAllowed), let rules = rules {
-            return json.parseValue(by: rules, formatter: formatter)
-        }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    private func valueFromHTML(
-        _ data: Data?,
-        rules: String,
-        formatter: MetricFormatter?) -> String? {
-        guard
-            let data = data,
-            let document = try? SwiftSoup.parse(String(decoding: data, as: UTF8.self))
-        else { return nil }
-        return document.parseValue(by: rules, formatter: formatter)
-    }
-
-    private func typeMetric(for kind: FeedFormats.Kind) -> TypeMetric {
-        switch kind {
-        case .csv: return .csv
-        case .rss: return .rss
-        case .atom: return .atom
-        case .xml: return .xml
-        }
-    }
+    public enum EvaluationError: Error { case missingField }
 }
