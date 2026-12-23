@@ -214,9 +214,15 @@ nav a:hover { opacity: 1; }
 
 .lockup .theme-toggle {
   position: absolute;
-  top: 16px;
-  right: 16px;
+  top: 18px;
+  right: 18px;
   z-index: 1;
+}
+
+.lockup .theme-toggle::after {
+  content: "";
+  position: absolute;
+  inset: -9px 0;
 }
 
 .kicker {
@@ -267,7 +273,7 @@ nav a:hover { opacity: 1; }
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: max(32px, env(safe-area-inset-top)) 20px 8px;
+  padding: max(24px, env(safe-area-inset-top)) 16px 24px;
 }
 
 .lockup {
@@ -278,8 +284,8 @@ nav a:hover { opacity: 1; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: min(100%, 380px);
-  padding: 40px 32px 36px;
+  width: min(100%, 432px);
+  padding: 54px clamp(16px, 5vw, 40px) 36px;
   border-radius: 32px;
   background: linear-gradient(180deg, var(--glass-top), var(--glass-mid) 55%, var(--glass-bottom));
   -webkit-backdrop-filter: blur(40px) saturate(180%);
@@ -314,15 +320,90 @@ nav a:hover { opacity: 1; }
   pointer-events: none;
 }
 
+.showcase {
+  container-type: inline-size;
+  display: grid;
+  place-items: center;
+  width: min(94%, 316px);
+  margin-bottom: 36px;
+}
+
+.showcase > * {
+  grid-area: 1 / 1;
+  aspect-ratio: 1;
+}
+
+.widget {
+  width: 36%;
+  padding: 4.5% 4%;
+  border-radius: 23%;
+  display: flex;
+  flex-direction: column;
+  font-size: 4cqi;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 1px 1px #ffffff70,
+    inset 0 -1px 1px #0001,
+    0 2px 4px #25180714,
+    0 9px 18px #25180721;
+}
+
+.widget strong {
+  margin-block: auto;
+  font-size: 9.5cqi;
+  font-weight: 650;
+  letter-spacing: -0.045em;
+}
+
+.stars {
+  justify-self: start;
+  transform: translateY(10%) rotate(-10deg);
+  color: #492718;
+  background:
+    radial-gradient(ellipse at 10% 110%, #ff9858, transparent 70%),
+    radial-gradient(ellipse at 95% 15%, #ffce63, transparent 66%),
+    #fff0c1;
+}
+
+.stars small {
+  opacity: 0.78;
+  font-weight: 500;
+}
+
+.orbit {
+  justify-self: end;
+  align-items: flex-end;
+  transform: translateY(10%) rotate(10deg);
+  color: #fff;
+  background:
+    radial-gradient(circle at 19% 23%, #fff 0.4%, transparent 1%),
+    radial-gradient(circle at 34% 9%, #fffc 0.3%, transparent 0.9%),
+    radial-gradient(circle at 26% 32%, #fffa 0.3%, transparent 0.8%),
+    radial-gradient(circle at 89% 166%, #142544 40%, #2866a1 48%, #94d6ff 51%, #fff 52%, #6eb6ef 53%, transparent 62%),
+    linear-gradient(155deg, #0b162e 18%, #20416b 72%);
+}
+
+.orbit strong {
+  margin-top: 10%;
+}
+
+.orbit span {
+  font-size: 0.52em;
+  letter-spacing: -0.02em;
+}
+
 .robot {
   --side: 128px;
   --stroke: 5px;
+  z-index: 1;
   position: relative;
-  width: min(34vw, 128px);
-  aspect-ratio: 1;
-  margin-bottom: 26px;
+  width: 39%;
   border-radius: 27%;
   overflow: hidden;
+  box-shadow: 0 2px 4px #4421061a, 0 10px 24px #44210633;
   will-change: transform;
 }
 
@@ -383,17 +464,17 @@ nav a:hover { opacity: 1; }
 }
 
 .home h1 {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   max-width: none;
-  font-size: 28px;
+  font-size: 36px;
   line-height: 1;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.045em;
   font-weight: 650;
 }
 
 .tagline {
-  margin: 0 0 26px;
-  font-size: 16px;
+  margin: 0 0 22px;
+  font-size: clamp(15px, 4.6vw, 17px);
   line-height: 1.4;
   color: var(--text-muted);
   text-align: center;
@@ -405,10 +486,53 @@ nav a:hover { opacity: 1; }
   line-height: 0;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .store { transition: transform 160ms var(--ease-out); }
+  .store:active { transform: scale(0.97); }
+}
+
 .store img {
   display: block;
-  height: 40px;
+  height: 46px;
   width: auto;
+}
+
+.features {
+  display: grid;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  margin: 30px 0 0;
+  padding: 26px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  color: var(--text-soft);
+  font-size: clamp(14px, 4vw, 16px);
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+
+.features li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.features svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-height: 730px) {
+  .lockup { padding-bottom: 26px; }
+  .showcase { margin-bottom: 28px; }
+  .features { gap: 12px; margin-top: 22px; padding-top: 20px; }
 }
 
 .home footer {
