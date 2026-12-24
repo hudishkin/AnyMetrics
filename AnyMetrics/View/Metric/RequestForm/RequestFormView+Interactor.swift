@@ -47,6 +47,7 @@ extension RequestFormView {
                         self?.document = response.document
                         await updater {
                             guard !Task.isCancelled else { return }
+                            $0.requiresExtendedCSV = response.document?.requiresExtendedCSV
                             $0.response = response.text
                             $0.isScalar = response.document?.isScalar == true
                             $0.responseImageData = response.image
@@ -115,7 +116,10 @@ extension RequestFormView {
                 return Response(image: data)
             }
             guard !data.isEmpty,
-                  let document = try? MetricResponseDocument(data: data, type: input.typeMetric, url: resolved),
+                  let document = try? MetricResponseDocument(
+                      data: data, type: input.typeMetric, url: resolved, schemaVersion: input.schemaVersion,
+                      legacyCSV: input.legacyCSV
+                  ),
                   let text = document.displayText, !text.isEmpty
             else { throw UnsupportedResponse() }
             return Response(document: document, text: text)

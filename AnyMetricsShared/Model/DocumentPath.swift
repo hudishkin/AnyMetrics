@@ -7,18 +7,88 @@ import SwiftyJSON
 /// Quotes only keep the segment whole: a quoted `"*count"` is still an operator and a quoted
 /// `"0"` still indexes an array, exactly as on the server (`json.ts`).
 ///
-/// Operators: `*+`, `*avg`, `*min`, `*max`, `*first`, `*last`, `*count`, `*[field<op>value]`.
+/// Operators include filters, selectors, aggregates and `*[field=value].*one`.
+/// Append ` | version` or ` | leadingNumber` to extract a value from the selected text.
 public enum DocumentPath {
 
     // MARK: - Public API
 
     public static func resolve(_ path: String, in json: JSON) -> String {
-        resolveValue(segments: split(path), startIndex: 0, current: json) ?? "null"
+        value(for: path, in: json) ?? "null"
     }
 
     /// The editor must distinguish a missing field from a literal JSON null.
     public static func resolveIfPresent(_ path: String, in json: JSON) -> String? {
-        resolveValue(segments: split(path), startIndex: 0, current: json, validate: true)
+        value(for: path, in: json, validate: true)
+    }
+
+    static func value(for path: String, in json: JSON, validate: Bool = false) -> String? {
+        guard let expression = RuleExpression(path) else { return nil }
+        return resolve(expression, in: json, validate: validate, now: Date())
+    }
+
+    static func resolve(_ expression: RuleExpression, in json: JSON, validate: Bool, now: Date) -> String? {
+        guard let path = expression.path else { return nil }
+        let text: String?
+        if let selection = expression.selection {
+            text = resolve(path, in: json, selection: selection, now: now)
+        } else {
+            text = resolveValue(
+                segments: split(path), startIndex: 0, current: json, validate: validate || expression.isExtended
+            )
+        }
+        return expression.extract(from: text)
+    }
+
+    /// Resolve a named record on every read. Do not reuse the sample index
+    /// if the selected record has disappeared or is no longer unique.
+    private static func resolve(_ path: String, in json: JSON, selection: RuleExpression.RowSelector, now: Date) -> String? {
+        let segments = split(path)
+        guard segments.indices.contains(selection.segment) else { return nil }
+        let expected: String
+        switch selection.predicate {
+        case .equals(let value):
+            expected = value
+        case .today(let zone):
+            guard let timeZone = TimeZone(identifier: zone) else { return nil }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            let parts = calendar.dateComponents([.year, .month, .day], from: now)
+            guard let y = parts.year, let m = parts.month, let d = parts.day else { return nil }
+            expected = String(format: "%04d-%02d-%02d", y, m, d)
+        }
+        var current = json
+        for segment in segments.prefix(selection.segment) {
+            if let filter = parseFilter(segment) {
+                current = applyFilter(filter, json: current)
+            } else if let rows = current.array {
+                let index: Int?
+                switch segment {
+                case "*last": index = rows.indices.last
+                case "*first": index = rows.indices.first
+                default: index = Int(segment)
+                }
+                guard let index, rows.indices.contains(index) else { return nil }
+                current = rows[index]
+            } else {
+                guard current.type == .dictionary else { return nil }
+                current = current[segment]
+            }
+        }
+        guard let rows = current.array else { return nil }
+        var match: JSON?
+        records: for row in rows {
+            var field = row
+            for key in selection.keys {
+                guard field.type == .dictionary else { continue records }
+                field = field[key]
+            }
+            guard let string = field.string, string.utf8.elementsEqual(expected.utf8) else { continue }
+            guard match == nil else { return nil }
+            match = row
+        }
+        guard let match else { return nil }
+        return resolveValue(segments: segments, startIndex: selection.segment + 1, current: match, validate: true)
     }
 
     /// Split a path into segments, respecting `"quoted"` parts (escape `""` inside quotes).
@@ -335,5 +405,134 @@ public enum DocumentPath {
             }
         }
         return JSON(filtered)
+    }
+}
+
+/// A compiled parseRules expression. Only the original string is stored.
+struct RuleExpression: Sendable {
+    struct RowSelector: Sendable {
+        enum Predicate: Sendable {
+            case equals(String)
+            case today(in: String)
+        }
+
+        let segment: Int
+        let keys: [String]
+        let predicate: Predicate
+    }
+
+    enum TextOperation: String, Sendable {
+        case version, leadingNumber
+
+        private static let numberPattern = try? NSRegularExpression(
+            pattern: #"^([+-]?[0-9]+(?:\.[0-9]+)?)\s+(?=[^\s0-9])"#
+        )
+        private static let versionPattern = try? NSRegularExpression(
+            pattern: #"(?<![A-Za-z0-9_.-])[vV]?([0-9]+\.[0-9]+\.[0-9]+)(?![A-Za-z0-9_.-])"#
+        )
+
+        func extract(_ text: String) -> String? {
+            let regex = switch self {
+            case .leadingNumber: Self.numberPattern
+            case .version: Self.versionPattern
+            }
+            guard let matches = regex?.matches(in: text, range: NSRange(text.startIndex..., in: text)),
+                  matches.count == 1, let range = Range(matches[0].range(at: 1), in: text) else { return nil }
+            return String(text[range])
+        }
+    }
+
+    let path: String?
+    let selection: RowSelector?
+    let operation: TextOperation?
+
+    var isExtended: Bool { selection != nil || operation != nil }
+
+    func extract(from text: String?) -> String? {
+        guard let text, let operation else { return text }
+        return operation.extract(text)
+    }
+
+    init?(_ source: String?) {
+        var path = source
+        var operation: TextOperation?
+        if let source, let range = Self.suffix(in: source) {
+            let name = String(source[range].dropFirst(3))
+            guard let parsed = TextOperation(rawValue: name) else { return nil }
+            operation = parsed
+            let base = String(source[..<range.lowerBound])
+            guard !base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  Self.suffix(in: base) == nil else { return nil }
+            path = base
+        }
+        var selection: RowSelector?
+        if let base = path, base.contains("*one") {
+            var parts = Self.tokens(base, separator: ".")
+            guard !parts.isEmpty else { return nil }
+            if let end = parts.firstIndex(of: "*one") {
+                guard end > 0, end == parts.lastIndex(of: "*one"),
+                      let start = parts[..<end].lastIndex(where: { $0.hasPrefix("*[") }),
+                      parts[end - 1].hasSuffix("]") else { return nil }
+                let predicate = parts[start..<end].joined(separator: ".").dropFirst(2).dropLast()
+                guard let match = Self.match(segment: start, predicate: String(predicate)) else { return nil }
+                selection = match
+                // The resolver requires exactly one match. It never falls back to this index.
+                parts.replaceSubrange(start...end, with: ["0"])
+                path = parts.joined(separator: ".")
+            }
+        }
+        self.path = path
+        self.selection = selection
+        self.operation = operation
+    }
+
+    private static func suffix(in text: String) -> Range<String.Index>? {
+        guard text.contains(" | ") else { return nil }
+        return text.range(of: #" \| [A-Za-z][A-Za-z0-9_]*\z"#, options: .regularExpression)
+    }
+
+    // Preserve the source spelling of neighboring segments, including doubled quotes.
+    private static func tokens(_ text: String, separator: Unicode.Scalar) -> [String] {
+        var result = [String]()
+        var quoted = false
+        var start = text.startIndex
+        let chars = text.unicodeScalars
+        for index in chars.indices {
+            if chars[index] == "\"" { quoted.toggle() }
+            if !quoted && chars[index] == separator {
+                result.append(String(chars[start..<index]))
+                start = chars.index(after: index)
+            }
+        }
+        guard !quoted else { return [] }
+        result.append(String(chars[start...]))
+        return result
+    }
+
+    private static func literal(_ raw: String) -> String? {
+        if raw.hasPrefix("\"") {
+            guard raw.count >= 2, raw.hasSuffix("\"") else { return nil }
+            let inside = String(raw.dropFirst().dropLast())
+            guard !inside.replacingOccurrences(of: "\"\"", with: "").contains("\"") else { return nil }
+            return inside.replacingOccurrences(of: "\"\"", with: "\"")
+        }
+        guard !raw.isEmpty, raw.rangeOfCharacter(from: CharacterSet(charactersIn: "[]\"=<>!|")) == nil else { return nil }
+        return raw
+    }
+
+    private static func match(segment: Int, predicate: String) -> RowSelector? {
+        let pair = tokens(predicate, separator: "=")
+        guard segment < 300, pair.count == 2 else { return nil }
+        let fields = tokens(pair[0], separator: ".")
+        let keys = fields.compactMap(literal)
+        guard (1...4).contains(keys.count), keys.count == fields.count,
+              keys.allSatisfy({ (1...64).contains($0.utf16.count) }) else { return nil }
+        let raw = pair[1]
+        if raw.hasPrefix("@") {
+            guard raw.range(of: #"^@today\([A-Za-z0-9_+./-]{1,64}\)\z"#, options: .regularExpression) != nil else { return nil }
+            return .init(segment: segment, keys: keys, predicate: .today(in: String(raw.dropFirst(7).dropLast())))
+        }
+        guard let value = literal(raw), (1...80).contains(value.utf16.count) else { return nil }
+        return .init(segment: segment, keys: keys, predicate: .equals(value))
     }
 }

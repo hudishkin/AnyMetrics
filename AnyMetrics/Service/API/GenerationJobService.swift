@@ -174,11 +174,16 @@ final class GenerationJobService: ObservableObject {
     /// Fetches the full job for a push or history entry and resumes polling if needed.
     @discardableResult
     func wake(jobID: UUID) async -> Bool {
+        (try? await loadDetails(jobID: jobID)) != nil
+    }
+
+    /// Keep the API error available to the screen that opened this entry.
+    func loadDetails(jobID: UUID) async throws {
         alignServer()
-        guard hasSession(), let server = loadedServerID else { return false }
+        guard hasSession(), let server = loadedServerID else { throw BuilderAPI.ClientError.missingSession }
         do {
             let job = try await networking.job(jobID)
-            guard loadedServerID == server, serverID() == server else { return false }
+            guard loadedServerID == server, serverID() == server else { throw CancellationError() }
             if record(jobID: jobID) == nil {
                 upsert(
                     GenerationJobRecord(
@@ -205,12 +210,12 @@ final class GenerationJobService: ObservableObject {
             } else {
                 releasePoll(jobID)
             }
-            return true
         } catch {
-            if loadedServerID == server, let existing = record(jobID: jobID), existing.isPolling {
+            guard loadedServerID == server, serverID() == server else { throw CancellationError() }
+            if let existing = record(jobID: jobID), existing.isPolling {
                 beginPolling(jobID, serverID: server)
             }
-            return false
+            throw error
         }
     }
 

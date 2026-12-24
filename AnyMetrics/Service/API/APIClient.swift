@@ -1,4 +1,5 @@
 import Foundation
+import AnyMetricsShared
 
 /// HTTP client for one Builder API base URL.
 ///
@@ -133,7 +134,15 @@ struct APIClient {
     }
 
     func job(_ id: UUID) async throws -> BuilderAPI.Job {
-        try await decode(method: "GET", path: "/v1/jobs/\(id.uuidString.lowercased())", authenticated: true, success: [200])
+        // A job can originate on another device with a different parser.
+        let profile = try Self.encoder.encode(RuntimeCapabilities.current)
+        return try await decode(
+            method: "GET",
+            path: "/v1/jobs/\(id.uuidString.lowercased())",
+            headers: ["X-AnyMetrics-Capabilities": String(decoding: profile, as: UTF8.self)],
+            authenticated: true,
+            success: [200]
+        )
     }
 
     func answer(job id: UUID, text: String) async throws -> BuilderAPI.AcceptedJob {
@@ -287,6 +296,10 @@ extension APIClient {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let appVersion = Bundle.appVersion()
+        if !appVersion.isEmpty {
+            request.setValue(appVersion, forHTTPHeaderField: "X-AnyMetrics-App-Version")
+        }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body

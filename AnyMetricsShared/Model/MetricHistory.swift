@@ -178,6 +178,8 @@ public final class MetricHistoryStore: @unchecked Sendable {
         existing.type != incoming.type
             || existing.resultKind != incoming.resultKind
             || existing.valueKind != incoming.valueKind
+            || existing.schemaVersion != incoming.schemaVersion
+            || existing.legacyCSV != incoming.legacyCSV
             || existing.pipeline != incoming.pipeline
             || !sameRequest(existing.request, incoming.request)
             || !sameRules(existing.rules, incoming.rules)

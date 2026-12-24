@@ -53,7 +53,6 @@ extension MetricFormView {
                     case .setMaxLengthValue(let length): form.maxLengthValue = length
                     case .useManualPath:
                         form.pipeline = nil
-                        form.schemaVersion = 1
                         form.parseRules = ""
                     case .syncResponse(let request):
                         form.prepareAppearance(for: request.resultKind)

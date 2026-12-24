@@ -81,11 +81,7 @@ public enum Fetcher {
                 }
 
                 do {
-                    let parser = MetricResponseParser(
-                        type: metric.type,
-                        formatter: metric.formatter ?? .default,
-                        rules: metric.rules ?? .default,
-                        pipeline: metric.pipeline)
+                    let parser = MetricResponseParser(metric: metric)
                     let result = try parser.parse(data, url: resolvedURL)
                     completion(.result(result))
                 } catch {

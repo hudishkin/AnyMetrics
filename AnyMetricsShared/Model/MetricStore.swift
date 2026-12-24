@@ -2,13 +2,13 @@ import Foundation
 
 public typealias Metrics = [UUID: Metric]
 
+extension CodingUserInfoKey {
+    static let metricLibrary = CodingUserInfoKey(rawValue: "metricLibrary")!
+}
+
 extension Metrics: RawRepresentable {
     public init?(rawValue: String) {
-        guard let data = rawValue.data(using: .utf8),
-              let result = try? JSONDecoder().decode(Metrics.self, from: data)
-        else {
-            return nil
-        }
+        guard let result = Self.decodeFromJSON(rawValue) else { return nil }
         self = result
     }
 
@@ -17,7 +17,9 @@ extension Metrics: RawRepresentable {
     }
 
     fileprivate static func encodeToJSON(_ metrics: Metrics) -> String? {
-        guard let data = try? JSONEncoder().encode(metrics),
+        let encoder = JSONEncoder()
+        encoder.userInfo[.metricLibrary] = true
+        guard let data = try? encoder.encode(metrics),
               let result = String(data: data, encoding: .utf8)
         else {
             return nil
@@ -26,12 +28,9 @@ extension Metrics: RawRepresentable {
     }
 
     fileprivate static func decodeFromJSON(_ json: String) -> Metrics? {
-        guard let data = json.data(using: .utf8),
-              let result = try? JSONDecoder().decode(Metrics.self, from: data)
-        else {
-            return nil
-        }
-        return result
+        let decoder = JSONDecoder()
+        decoder.userInfo[.metricLibrary] = true
+        return try? decoder.decode(Metrics.self, from: Data(json.utf8))
     }
 }
 

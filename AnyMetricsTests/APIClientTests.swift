@@ -1,4 +1,5 @@
 import XCTest
+import AnyMetricsShared
 @testable import AnyMetrics
 
 final class APIClientTests: XCTestCase {
@@ -16,6 +17,25 @@ final class APIClientTests: XCTestCase {
                 try await transport.send(request)
             }
         )
+    }
+
+    func testAppVersionHeaderOnPublicAndAuthenticatedRequests() async throws {
+        let version = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        XCTAssertFalse(version.isEmpty)
+        transport.responses = [
+            .success((200, apiJSON(#"{"status":"ok"}"#))),
+            .success((200, apiJSON(completedJobJSON))),
+            .success((204, Data()))
+        ]
+
+        _ = try await client.health()
+        _ = try await client.job(apiJobID)
+        try await client.logOut()
+
+        XCTAssertEqual(transport.requests.count, 3)
+        for request in transport.requests {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-AnyMetrics-App-Version"), version)
+        }
     }
 
     func testHealthUsesTheLocalOriginAndNoSession() async throws {
@@ -210,11 +230,34 @@ final class APIClientTests: XCTestCase {
         }
     }
 
+    func testExportOfGeneratedCSVUsesVerifiedLayoutOnly() async throws {
+        for (features, version) in [([String](), "0.2"), (["tab"], "0.3"), (nil, "0.3")] as [([String]?, String)] {
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: apiJSON(completedJobJSON)) as? [String: Any])
+            var result = try XCTUnwrap(json["result"] as? [String: Any])
+            var generated = try XCTUnwrap(result["metric"] as? [String: Any])
+            generated["type"] = "csv"
+            generated["schemaVersion"] = 2
+            result["metric"] = generated
+            result["requiredCsvFeatures"] = features
+            json["result"] = result
+            transport.responses = [.success((200, try JSONSerialization.data(withJSONObject: json)))]
+            let job = try await client.job(apiJobID)
+            let metric = try XCTUnwrap(GeneratedMetricAdapter.metric(from: job))
+            let saved = try JSONDecoder().decode(Metric.self, from: JSONEncoder().encode(metric))
+            XCTAssertEqual(saved.legacyCSV, metric.legacyCSV)
+            XCTAssertEqual(try MetricItemImportData.exportData(for: saved).version, version)
+        }
+    }
+
     func testCompletedJobDecodesTheMetricAndValidationTime() async throws {
         transport.responses = [.success((200, apiJSON(completedJobJSON)))]
 
         let job = try await client.job(apiJobID)
 
+        let header = try XCTUnwrap(transport.requests.first?.value(forHTTPHeaderField: "X-AnyMetrics-Capabilities"))
+        let profile = try JSONDecoder().decode(RuntimeCapabilities.self, from: Data(header.utf8))
+        XCTAssertEqual(profile, .current)
+        XCTAssertLessThanOrEqual(header.utf8.count, 4096)
         XCTAssertEqual(job.status, .completed)
         XCTAssertEqual(job.result?.metric.title, "AnyMetrics Stars")
         XCTAssertEqual(job.result?.metric.type, .json)

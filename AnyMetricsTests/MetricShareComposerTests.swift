@@ -42,6 +42,76 @@ final class MetricShareComposerTests: XCTestCase {
         XCTAssertTrue(MetricShareComposer.appStoreURL.absoluteString.contains("1609900961"))
     }
 
+    func testExportVersionDependsOnIncludedRulesAndPreservesThemOnImport() throws {
+        var metric = Mocks.metricJson
+        metric.request = RequestData(headers: ["X-Test": "fixture"], method: "GET", url: URL(string: "https://example.test/data")!)
+        metric.schemaVersion = 2
+        let requestOnly = MetricExportOptions(includeRequest: true, includeWidgetStyle: false, includeHeaders: false)
+        let styleOnly = MetricExportOptions(includeRequest: false, includeWidgetStyle: true)
+        for (path, expected) in [
+            ("rows.0.note", "0.2"),
+            ("rows.*[code=X].*one.note", "0.3"),
+            ("rows.0.note | leadingNumber", "0.3"),
+            ("rows.*[code=X].*one.note | version", "0.3")
+        ] {
+            let rules = ParseRules(parseRules: path)
+            metric.rules = rules
+            for options in [.default, requestOnly, styleOnly] {
+                let exported = try MetricItemImportData.exportData(for: metric, options: options)
+                let data = try JSONEncoder().encode(exported)
+                let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                let payload = try XCTUnwrap(root["payload"] as? [String: Any])
+                let wireRules = payload["rules"] as? [String: Any]
+                XCTAssertEqual(wireRules?.count, options.includeRequest ? 1 : nil)
+                XCTAssertNil(payload["result"])
+                XCTAssertNil(payload["resultWithError"])
+                XCTAssertNil(payload["refreshFailed"])
+                XCTAssertEqual(wireRules?["parseRules"] as? String, options.includeRequest ? path : nil)
+                let decoded = try JsonMetricParser().parse(data: data)
+                XCTAssertEqual(decoded.version, options.includeRequest ? expected : "0.2")
+                XCTAssertEqual(decoded.payload?.rules, options.includeRequest ? rules : nil)
+                if !options.includeHeaders { XCTAssertEqual(decoded.payload?.request?.headers, [:]) }
+            }
+        }
+    }
+
+    func testStoredMetricOmitsDefaultsAndPreservesComparisonsAndRefreshState() throws {
+        var metric = Mocks.metricJson
+        metric.result = "last value"
+        metric.refreshFailed = true
+        metric.resultWithError = true
+        metric.formatter = .default
+        for rules in [
+            ParseRules(parseRules: "name", type: .equal, value: ""),
+            ParseRules(parseRules: "name", type: .contains, value: "EUR", caseSensitive: true)
+        ] {
+            metric.rules = rules
+            let data = try JSONEncoder().encode(metric)
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let formatter = try XCTUnwrap(payload["formatter"] as? [String: Any])
+            XCTAssertEqual(Set(formatter.keys), ["format"])
+            let restored = try JSONDecoder().decode(Metric.self, from: data)
+            XCTAssertEqual(restored.rules, rules)
+            XCTAssertEqual(restored.result, "last value")
+            XCTAssertTrue(restored.refreshFailed)
+            XCTAssertTrue(restored.resultWithError)
+        }
+    }
+
+    func testSupportedFileVersionsAndUnversionedStorageAreIndependent() throws {
+        let payload = #"{"title":"Imported","measure":"","type":"json","schemaVersion":2}"#
+        for version in ["0.1", "0.2", "0.3", "0.4"] {
+            let data = Data(#"{"version":"\#(version)","payload":\#(payload)}"#.utf8)
+            if version == "0.4" {
+                XCTAssertThrowsError(try JsonMetricParser().parse(data: data))
+            } else {
+                let decoded = try JsonMetricParser().parse(data: data)
+                XCTAssertEqual(decoded.payload?.schemaVersion, 2)
+                XCTAssertEqual(decoded.version, version)
+            }
+        }
+    }
+
     func testExportFileCanBeImported() throws {
         var metric = Mocks.metricJson
         metric.author = "tester"

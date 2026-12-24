@@ -8,7 +8,6 @@ public extension Bundle {
     }
 
     static func appVersion() -> String {
-        let dictionary = Bundle.main.infoDictionary!
-        return dictionary["CFBundleShortVersionString"] as! String
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 }

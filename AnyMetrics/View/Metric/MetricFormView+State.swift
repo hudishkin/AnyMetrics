@@ -79,7 +79,7 @@ extension MetricFormView {
         var author: String?
         var description: String?
         var website: URL?
-        var schemaVersion: Int = 1
+        var schemaVersion: Int = RuntimeCapabilities.current.schemaVersion
         var pipeline: TransformPipeline?
 
         var usesPipeline: Bool {
@@ -92,7 +92,8 @@ extension MetricFormView {
         }
 
         var rules: ParseRules {
-            .init(parseRules: parseRules, type: typeRule, value: parseConfigurationValue, caseSensitive: caseSensitive)
+            .init(parseRules: parseRules, type: typeRule, value: parseConfigurationValue,
+                  caseSensitive: caseSensitive)
         }
 
         var titleIsEmpty: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -201,11 +202,16 @@ extension Metric {
             requestBody: requestState.httpMethodType.hasBody && !requestState.requestBody.isEmpty
                 ? requestState.requestBody : nil
         )
+        var savedRules = formState.rules
+        if requestState.checksStatus || requestState.resultKind == .image {
+            if savedRules.requiresExtendedParser { savedRules.parseRules = "" }
+        }
         self.init(
             id: formState.id, title: title, measure: formState.measure, type: requestState.typeMetric,
             resultKind: requestState.resultKind, valueKind: formState.valueKind,
-            request: request, formatter: formState.formatter, rules: formState.rules,
-            schemaVersion: formState.schemaVersion, pipeline: formState.pipeline,
+            request: request, formatter: formState.formatter, rules: savedRules,
+            schemaVersion: formState.schemaVersion, legacyCSV: requestState.legacyCSVForSave,
+            pipeline: formState.pipeline,
             created: formState.created, author: formState.author,
             description: formState.description, website: formState.website,
             interval: requestState.refreshInterval.interval,

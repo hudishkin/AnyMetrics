@@ -71,8 +71,9 @@ That’s it. Three steps from endpoint to widget.
 | | |
 |---|---|
 | **Custom HTTP** | `GET`, `POST`, `PUT`, `DELETE`, `HEAD` with custom headers and body |
-| **DocumentPath** | One dot-path language for JSON, CSV, XML, RSS, and Atom (filters, aggregates, selectors) |
-| **HTML parsing** | CSS selectors (`Document.querySelector` style) — returns the element's text |
+| **DocumentPath** | Filter, select and aggregate JSON, CSV, XML, RSS and Atom data. Match a unique row by key or date. |
+| **HTML parsing** | CSS selectors return the text of the last matching element |
+| **Text extraction** | Read a version or a leading number from a field or an HTML element |
 | **Status checks** | Endpoint health at a glance: `2xx` = OK, or OK when the response equals / contains a value |
 | **Refresh schedule** | Every 15 min, 30 min, 1, 3, 6 or 12 hours — or let iOS decide |
 | **Widgets** | Home Screen (small, medium) and Lock Screen (circular, rectangular, inline) |
@@ -97,7 +98,7 @@ AI generation is the one feature that uses an AnyMetrics server. It receives you
 
 ## Parsing rules
 
-Structured responses (JSON, CSV, XML, RSS, Atom) use one **DocumentPath** language: a dot-separated path with optional filters, selectors, and aggregates. HTML stays on **CSS selectors**. CSV / XML / feeds are projected into JSON first, then the same DocumentPath runs.
+Use **DocumentPath** for JSON, CSV, XML, RSS and Atom. The parser converts tables and feeds to JSON before following the path. Use a **CSS selector** for HTML. Both support a final text extraction step. Store the complete expression in `rules.parseRules`.
 
 ### DocumentPath (JSON)
 
@@ -120,7 +121,7 @@ Navigate with a **dot-separated path**.
 
 #### Quoted keys
 
-Keys with spaces, dots, `*`, `[`, `]`, or leading digits must be quoted. Escape a literal `"` inside a key as `""`.
+Double quotes keep a key such as `"foo.bar"` in one segment. Double a literal `"` inside a quoted key. Quoting does not disable operators such as `*count`. A numeric segment selects an index in an array or a key in an object.
 
 ```json
 {
@@ -163,7 +164,7 @@ Keys with spaces, dots, `*`, `[`, `]`, or leading digits must be quoted. Escape 
 
 #### Filters
 
-Syntax: `*[field<op>value]`
+Write a filter as `*[field<op>value]`.
 
 ```json
 {
@@ -186,7 +187,7 @@ Syntax: `*[field<op>value]`
 
 #### Chain them
 
-Filters, selectors, and aggregates compose:
+You can combine filters, selectors and aggregates in a single path.
 
 ```text
 servers.*[status=online].*avg.cpu   →  58
@@ -194,9 +195,34 @@ servers.*[cpu>50].*last.name        →  s3
 servers.*[status=online].*max.cpu   →  72
 ```
 
+#### Selecting exactly one record
+
+Use `*[field=value].*one` when a row's position can change. Each refresh must find exactly one row with the matching string. The comparison is case-sensitive and does not convert numbers to strings. Missing or duplicate matches fail the lookup. Use `*first` when the first of several matches is the intended result.
+
+```json
+{
+  "rates": [
+    { "currency": "USD", "rate": 1 },
+    { "currency": "EUR", "rate": 0.93 }
+  ]
+}
+```
+
+```text
+rates.*[currency=EUR].*one.rate   →  0.93
+```
+
+A path can contain one `*one` immediately after an equality filter. The field can be up to four keys deep. Quote a key or value containing special characters. For a date stored as `YYYY-MM-DD`, `@today(zone)` uses the calendar date in the given time zone at each refresh. Quote `"@today(UTC)"` to match that literal string.
+
+```text
+rows.*[detail.code=A].*one.price
+rows.*["series.id"="A.2"].*one.value
+days.*[date=@today(Europe/Paris)].*one.high
+```
+
 ### CSV
 
-CSV becomes `{ "rows": [ { <header>: <cell>, ... }, ... ] }`. Empty headers become `columnN`; duplicate headers get `_2`, `_3`, … suffixes.
+CSV becomes `{ "rows": [ { <header>: <cell>, ... }, ... ] }`. Empty headers become `columnN`. Duplicate headers get `_2`, `_3`, … suffixes. The extended CSV reader detects commas, semicolons and tabs, handles quoted multiline cells and can skip introductory lines before the header. Previously saved tables keep their original parsing mode.
 
 ```csv
 name,Price (USD)
@@ -204,7 +230,7 @@ a,10
 b,30
 ```
 
-Projects to:
+The resulting JSON looks like this.
 
 ```json
 {
@@ -219,6 +245,7 @@ Projects to:
 |---|---|
 | `rows.0.name` | `a` |
 | `rows.1."Price (USD)"` | `30` |
+| `rows.*[name=b].*one."Price (USD)"` | `30` |
 | `rows.*count` | `2` |
 | `rows.*+."Price (USD)"` | `40` |
 
@@ -234,7 +261,7 @@ Feeds become `{ "items": [ ... ] }` with normalized fields: `title`, `link`, `pu
 
 ### XML
 
-Generic XML becomes `{ "root": <tree> }`. Attributes live under `@attributes`; character data under `#text`. Repeated sibling tags become arrays.
+Generic XML becomes `{ "root": <tree> }`. Attributes live under `@attributes` and character data under `#text`. Repeated sibling tags become arrays.
 
 ```xml
 <catalog>
@@ -247,18 +274,41 @@ Generic XML becomes `{ "root": <tree> }`. Attributes live under `@attributes`; c
 |---|---|
 | `root.catalog.book.0.@attributes.id` | `b1` |
 | `root.catalog.book.1.#text` | `World` |
+| `root.catalog.book.*[@attributes.id=b2].*one.#text` | `World` |
 
 Prefer the dedicated RSS / Atom metric types when the body is a feed.
 
 ### HTML
 
-Same idea as `Document.querySelector(selector)`. Returns the matched element's text.
+The selector runs on the downloaded HTML without executing JavaScript. It returns the normalized text of the last matching element. Use a specific selector to target a single value.
 
 ```text
 div a.link
 #price
 span.value
 ```
+
+For a table with a label in the first column and a value in the second, the following pattern requires one matching cell and an exact, case-insensitive label match. A row labeled `Lima Norte` cannot supply the value for `Lima`.
+
+```text
+table tr:has(td:nth-child(1):contains(Lima)) > td:nth-child(2)
+```
+
+### Extracting a value from text
+
+Append one operation after a space, a pipe and another space. Extraction runs before formatting and before any `equal` or `contains` check. A missing or ambiguous value fails the lookup.
+
+```text
+#release | version                                →  2.4.1 from "Release v2.4.1"
+rows.*[detail.code=A].*one.price | leadingNumber  →  -12.5 from "-12.5 kg"
+```
+
+- `version` extracts a single `major.minor.patch` with an optional `v` or `V` prefix. A prerelease such as `1.2.3-beta` or text with two versions fails the lookup.
+- `leadingNumber` extracts a signed or unsigned integer or decimal at the start of the text. Whitespace and a non-digit label must follow the number.
+
+### Compatibility
+
+Starting with iOS app 4.4.0, `*one` and text extraction work on content metrics with `schemaVersion` 2 and no transformation pipeline. Exports that need these operations or extended CSV use file format `0.3`. Other exports keep format `0.2`. The app can still import older `0.1` and `0.2` files.
 
 ---
 

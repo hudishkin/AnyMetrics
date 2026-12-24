@@ -17,10 +17,24 @@ public enum FeedFormats {
     }
 
     /// Detect format from MIME or body sniffing.
-    public static func detect(data: Data, contentType: String? = nil, url: URL? = nil) -> Kind? {
+    public static func detect(data: Data, contentType: String? = nil, url: URL? = nil, legacyCSV: Bool = false) -> Kind? {
         let mime = (contentType ?? "").lowercased()
         let trimmed = jsTrimStart(String(decoding: data, as: UTF8.self)) as NSString
         let head = trimmed.substring(to: min(400, trimmed.length))
+        if !legacyCSV {
+            if matches(htmlDocument, head) { return nil }
+            if head.hasPrefix("<") {
+                if matches(rssTag, head) { return .rss }
+                if matches(feedTag, head) { return .atom }
+                return mime.contains("html") ? nil : .xml
+            }
+            if mime.contains("csv") || mime.contains("tab-separated-values")
+                || ["csv", "tsv"].contains(url?.pathExtension.lowercased() ?? "") { return .csv }
+            if mime.contains("rss") { return .rss }
+            if mime.contains("atom") { return .atom }
+            if mime.contains("xml") { return .xml }
+            return tableLayout(trimmed as String) == nil ? nil : .csv
+        }
         if mime.contains("csv") || url?.pathExtension.lowercased() == "csv" { return .csv }
         if mime.contains("rss") || matches(rssTag, head) { return .rss }
         if mime.contains("atom") || matches(feedTag, head) { return .atom }
@@ -36,17 +50,17 @@ public enum FeedFormats {
     }
 
     /// Parse body into JSON `Data` (`{ "rows": [...] }` for CSV, `{ "items": [...] }` for feeds).
-    public static func jsonData(from data: Data, kind: Kind) throws -> Data {
-        let object = try jsonObject(from: data, kind: kind)
+    public static func jsonData(from data: Data, kind: Kind, legacyCSV: Bool = false) throws -> Data {
+        let object = try jsonObject(from: data, kind: kind, legacyCSV: legacyCSV)
         return try JSONSerialization.data(withJSONObject: object, options: [])
     }
 
     /// Bytes decode as UTF-8 with replacement, like the server's `Buffer.toString("utf8")`.
-    public static func jsonObject(from data: Data, kind: Kind) throws -> [String: Any] {
+    public static func jsonObject(from data: Data, kind: Kind, legacyCSV: Bool = false) throws -> [String: Any] {
         let text = String(decoding: data, as: UTF8.self)
         switch kind {
         case .csv:
-            return ["rows": parseCSV(text)]
+            return ["rows": legacyCSV ? parseLegacyCSV(text) : parseCSV(text).rows]
         case .rss, .atom:
             return ["items": parseFeedItems(text, kind: kind)]
         case .xml:
@@ -58,6 +72,11 @@ public enum FeedFormats {
 
     private static let rssTag = try! NSRegularExpression(pattern: "<rss(?![A-Za-z0-9_])", options: .caseInsensitive)
     private static let feedTag = try! NSRegularExpression(pattern: "<feed(?![A-Za-z0-9_])", options: .caseInsensitive)
+    private static let htmlDocument = try! NSRegularExpression(
+        pattern: #"^<(?:!doctype\s+html|html|head|body|div|span|table|section|article|main|p|script|a|header|footer|nav|ul|ol|form|meta|title|h[1-6])\b"#,
+        options: .caseInsensitive
+    )
+    private static let blankAfterMetadata = try! NSRegularExpression(pattern: #"^[^\r\n]*\r?\n[ \t]*\r?\n"#)
     private static let htmlTag = try! NSRegularExpression(pattern: "^<html(?![A-Za-z0-9_])", options: .caseInsensitive)
 
     private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
@@ -80,11 +99,119 @@ public enum FeedFormats {
 
     // MARK: - CSV
 
+    // Keep only one logical record in flight. A newline inside double
+    // quotes belongs to the field, including both scalars of CRLF.
+    @discardableResult
+    private static func scanCSV(
+        _ text: String, separator: Unicode.Scalar, emit: ([String]) -> Bool
+    ) -> Bool {
+        var multiline = false
+        var cells = [String]()
+        var field = String.UnicodeScalarView()
+        var quoted = false
+        var started = false
+        let chars = text.unicodeScalars
+        var i = chars.startIndex
+        if chars.first == "\u{FEFF}" { chars.formIndex(after: &i) }
+        while i < chars.endIndex {
+            let ch = chars[i]
+            chars.formIndex(after: &i)
+            if quoted {
+                if ch != "\"" {
+                    if !multiline && CharacterSet.newlines.contains(ch) { multiline = true }
+                    field.append(ch)
+                } else if i < chars.endIndex, chars[i] == "\"" {
+                    field.append(ch)
+                    chars.formIndex(after: &i)
+                } else { quoted = false }
+            } else if ch == separator {
+                cells.append(String(field))
+                field = .init()
+                started = false
+            } else if CharacterSet.newlines.contains(ch) {
+                if started || !cells.isEmpty {
+                    cells.append(String(field))
+                    if !emit(cells) { return multiline }
+                    cells.removeAll(keepingCapacity: true)
+                    field = .init()
+                    started = false
+                }
+                if ch == "\r", i < chars.endIndex, chars[i] == "\n" { chars.formIndex(after: &i) }
+            } else {
+                if !started && ch == "\"" { quoted = true } else { field.append(ch) }
+                started = true
+            }
+        }
+        if started || !cells.isEmpty { cells.append(String(field)); _ = emit(cells) }
+        return multiline
+    }
+
+    private static func tableLayout(_ text: String) -> (separator: Unicode.Scalar, skip: Int)? {
+        let sample = String(decoding: text.utf16.prefix(64_000), as: UTF16.self)
+        var best: (separator: Unicode.Scalar, skip: Int)?
+        var bestScore = 0.0
+        for separator in ",;\t".unicodeScalars where sample.unicodeScalars.contains(separator) {
+            var rows = [[String]]()
+            scanCSV(sample, separator: separator) { row in
+                rows.append(row)
+                return rows.count < 32
+            }
+            guard rows.count >= 2 else { continue }
+            for skip in 0..<min(16, rows.count - 1) {
+                let header = rows[skip]
+                let width = header.count
+                guard width >= 2 else { continue }
+                let following = rows.dropFirst(skip + 1).prefix(15)
+                let hits = following.filter { $0.count == width }.count
+                guard hits * 2 >= following.count else { continue }
+                if skip > 0 {
+                    guard width <= 512, rows.prefix(skip).allSatisfy({ $0.count < width }),
+                          hits >= 2, following.prefix(2).allSatisfy({ $0.count == width }) else { continue }
+                    if skip == 1, rows[0].count > 1,
+                       rows[0].allSatisfy({ $0.range(of: #"^\s*\p{L}[\p{L}0-9 _-]*\s*$"#, options: .regularExpression) != nil }),
+                       !matches(blankAfterMetadata, sample) { continue }
+                    let names = header.map { jsTrim($0).lowercased() }
+                    guard Set(names).count == width, names.allSatisfy({
+                        $0.utf16.count <= 128 && $0.rangeOfCharacter(from: .letters) != nil
+                    }) else { continue }
+                }
+                let score = Double(hits) / Double(following.count) * 100 + Double(min(width, 20)) - Double(skip) / 100
+                if score > bestScore { bestScore = score; best = (separator, skip) }
+            }
+        }
+        return best
+    }
+
+    static func parseCSV(_ text: String) -> (rows: [[String: String]], requiresExtendedCSV: Bool) {
+        let layout = tableLayout(text) ?? (separator: ",", skip: 0)
+        var skip = layout.skip
+        var headers = [String]()
+        var rows = [[String: String]]()
+        var maxRows = 0
+        var exceeded = false
+        let multiline = scanCSV(text, separator: layout.separator) { cells in
+            if skip > 0 { skip -= 1; return true }
+            if headers.isEmpty {
+                headers = uniquedCSVHeaders(cells)
+                maxRows = 16_000_000 / headers.reduce(0) { $0 + $1.utf16.count + 8 }
+                return true
+            }
+            guard rows.count < maxRows else { exceeded = true; return false }
+            var row = [String: String](minimumCapacity: headers.count)
+            for (i, header) in headers.enumerated() {
+                row[header] = i < cells.count ? cells[i] : ""
+            }
+            rows.append(row)
+            return true
+        }
+        return (exceeded ? [] : rows, layout.separator != "," || layout.skip > 0 || multiline)
+    }
+
     private static func lines(_ text: String) -> [String] {
         text.split(whereSeparator: \.isNewline).map(String.init)
     }
 
-    private static func parseCSV(_ text: String) -> [[String: String]] {
+    private static func parseLegacyCSV(_ text: String) -> [[String: String]] {
         let lines = lines(text)
         guard let headerLine = lines.first else { return [] }
         let headers = uniquedCSVHeaders(splitCSVLine(headerLine))

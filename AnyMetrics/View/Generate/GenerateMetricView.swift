@@ -21,7 +21,7 @@ struct GenerateMetricView: View {
     @Environment(\.presentationMode)
     private var presentationMode
     @State
-    private var failedLoadID: UUID?
+    private var failedLoad: (jobID: UUID, message: String?)?
     @State
     private var showHistory = false
     @ObservedObject
@@ -127,7 +127,7 @@ struct GenerateMetricView: View {
                 opacity: isDark ? Constants.glowOpacityDark : Constants.glowOpacity
             )
             .frame(height: Constants.glowHeight)
-            .ignoresSafeArea(edges: .top)
+            .ignoresSafeArea(edges: [.top, .horizontal])
         }
         .background(Color(uiColor: .systemBackground))
         .navigationTitle(AnyMetricsStrings.Generate.title)
@@ -322,7 +322,7 @@ struct GenerateMetricView: View {
         viewState.state.phase(
             for: record,
             hasMetric: completedMetric != nil,
-            loadingFailed: failedLoadID != nil && failedLoadID == activeJobID,
+            loadingFailed: failedLoad != nil && failedLoad?.jobID == activeJobID,
             reconnecting: activeJobID.map(generation.isReconnecting) ?? false
         )
     }
@@ -333,9 +333,20 @@ struct GenerateMetricView: View {
     }
 
     private func loadDetails(_ id: UUID) async {
-        failedLoadID = nil
-        let loaded = await generation.wake(jobID: id)
-        if !loaded && !Task.isCancelled { failedLoadID = id }
+        failedLoad = nil
+        do {
+            try await generation.loadDetails(jobID: id)
+        } catch {
+            guard !Task.isCancelled, id == activeJobID else { return }
+            failedLoad = (id, id == suppliedJobID ? Self.historyNotFoundMessage(for: error) : nil)
+        }
+    }
+
+    static func historyNotFoundMessage(for error: Error) -> String? {
+        guard let clientError = error as? BuilderAPI.ClientError,
+              case .status(404, let failure?) = clientError else { return nil }
+        let message = failure.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return message.isEmpty ? nil : message
     }
 
     private var canCancelLiveJob: Bool {
@@ -639,7 +650,11 @@ struct GenerateMetricView: View {
                 ? AnyMetricsStrings.Generate.greeting : AnyMetricsStrings.Generate.editGreeting
         case .waiting(let text), .edit(let text), .retrySubmission(let text): return text
         case .question(let question): return question.text
-        case .reload: return AnyMetricsStrings.Generate.loadFailed
+        case .reload:
+            if let failedLoad, failedLoad.jobID == activeJobID, let message = failedLoad.message {
+                return message
+            }
+            return AnyMetricsStrings.Generate.loadFailed
         case .result: return ""
         }
     }

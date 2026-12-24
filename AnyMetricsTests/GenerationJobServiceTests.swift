@@ -601,6 +601,78 @@ final class GenerationJobServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testHistoryReopensUpdateRequiredAfterUpgradeWithoutResubmitting() async throws {
+        let oldView = """
+        {
+          "jobId": "\(apiJobID.uuidString)", "status": "failed", "prompt": "Star count",
+          "createdAt": "2026-11-05T12:00:00.000Z", "dialog": [],
+          "error": { "code": "CLIENT_UPDATE_REQUIRED", "message": "Update and reopen." }
+        }
+        """
+        transport.responses = [
+            .success((200, apiJSON(oldView))),
+            .success((200, apiJSON(completedJobJSON)))
+        ]
+        var old = storedRecord(status: .failed)
+        old.job = try await client().job(apiJobID)
+        old.failure = old.job?.error?.message
+        let store = GenerationJobStore(defaults: defaults)
+        store.save([old], serverID: "local")
+
+        await service.resume()
+        let summary = try XCTUnwrap(service.record(jobID: apiJobID))
+        XCTAssertTrue(summary.needsDetails)
+        XCTAssertFalse(summary.hasFinalSnapshot)
+        XCTAssertEqual(summary.idempotencyKey, old.idempotencyKey)
+        XCTAssertNil(summary.refundedCredits)
+        XCTAssertEqual(transport.requests.count, 1)
+        await service.wake(jobID: apiJobID)
+        let restored = try XCTUnwrap(store.load(serverID: "local").first)
+        XCTAssertEqual(restored.status, .completed)
+        XCTAssertEqual(restored.job?.result?.validation.sampleValue, "10")
+        XCTAssertTrue(restored.hasFinalSnapshot)
+        XCTAssertNil(restored.failure)
+        XCTAssertEqual(transport.requests.map(\.httpMethod), ["GET", "GET"])
+    }
+
+    @MainActor
+    func testHistory404ShowsServerMessageWithoutCachingItAndCanRetry() async throws {
+        let summary = storedRecord(status: .completed)
+        let store = GenerationJobStore(defaults: defaults)
+        store.save([summary], serverID: "local")
+        transport.responses = [
+            .success((404, apiJSON(#"{"error":{"code":"SOURCE_NOT_FOUND","message":"Tâche introuvable."}}"#))),
+            .success((200, apiJSON(completedJobJSON)))
+        ]
+        await service.resume()
+        do {
+            try await service.loadDetails(jobID: apiJobID)
+            XCTFail("Expected a missing job")
+        } catch {
+            XCTAssertEqual(GenerateMetricView.historyNotFoundMessage(for: error), "Tâche introuvable.")
+        }
+        XCTAssertEqual(service.record(jobID: apiJobID), summary)
+        XCTAssertEqual(store.load(serverID: "local"), [summary])
+
+        try await service.loadDetails(jobID: apiJobID)
+        XCTAssertEqual(service.record(jobID: apiJobID)?.job?.result?.metric.title, "AnyMetrics Stars")
+        XCTAssertEqual(transport.requests.map(\.httpMethod), ["GET", "GET"])
+    }
+
+    @MainActor
+    func testHistoryKeepsDefaultMessageForOtherErrorsAndEmpty404() {
+        let empty = BuilderAPI.Failure(message: "  ")
+        let other = BuilderAPI.Failure(message: "Unavailable")
+        let errors: [BuilderAPI.ClientError] = [
+            .status(404, nil), .status(404, empty), .status(503, other),
+            .transport(URLError(.notConnectedToInternet))
+        ]
+        for error in errors {
+            XCTAssertNil(GenerateMetricView.historyNotFoundMessage(for: error))
+        }
+    }
+
+    @MainActor
     func testHistoryLoadsFailureDetailsWithoutAssumingARefund() async throws {
         let summary = storedRecord(status: .failed)
         GenerationJobStore(defaults: defaults).save([summary], serverID: "local")

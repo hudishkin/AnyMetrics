@@ -1,17 +1,5 @@
 import Foundation
 
-public struct MetricStyle: Hashable, Sendable {
-    public var symbol: String
-    public var hexColor: String?
-    public var imageURL: URL?
-
-    public init(symbol: String, hexColor: String? = nil, imageURL: URL? = nil) {
-        self.symbol = symbol
-        self.hexColor = hexColor
-        self.imageURL = imageURL
-    }
-}
-
 public enum MetricFormatterType: String, Codable, CaseIterable, Sendable {
     case none, currency
 }
@@ -52,7 +40,11 @@ public struct ParseRules: Hashable, Sendable {
     public var value: String?
     public var caseSensitive = false
 
-    public init(parseRules: String? = nil, type: RuleType = .none, value: String? = nil, caseSensitive: Bool = false) {
+    public var requiresExtendedParser: Bool { RuleExpression(parseRules)?.isExtended != false }
+
+    public init(
+        parseRules: String? = nil, type: RuleType = .none, value: String? = nil, caseSensitive: Bool = false
+    ) {
         self.parseRules = parseRules
         self.type = type
         self.value = value
@@ -118,6 +110,17 @@ public struct Metric: Hashable, Identifiable, Sendable {
 
     /// Recipe schema generation. Missing / 1 = legacy parseRules only.
     public var schemaVersion: Int = 1
+    /// Also applies when a JSON source falls back to CSV on a non-JSON response.
+    public var legacyCSV: Bool = false
+
+    public var requiresExtendedParser: Bool {
+        rules?.requiresExtendedParser == true || usesExtendedCSV
+    }
+
+    var usesExtendedCSV: Bool {
+        schemaVersion >= 2 && resultKind == .content && (type == .csv || type == .json) && !legacyCSV
+    }
+
     /// Optional declarative pipeline (schemaVersion ≥ 2).
     public var pipeline: TransformPipeline?
 
@@ -175,6 +178,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
         formatter: MetricValueFormatter? = nil,
         rules: ParseRules? = nil,
         schemaVersion: Int = 1,
+        legacyCSV: Bool? = nil,
         pipeline: TransformPipeline? = nil,
         created: Date = Date(),
         updated: Date? = nil,
@@ -199,6 +203,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
         self.formatter = formatter
         self.rules = rules
         self.schemaVersion = schemaVersion
+        let supportsCSV = type == .json || (type == .csv && schemaVersion >= 2)
+        self.legacyCSV = supportsCSV && rules?.requiresExtendedParser != true && (legacyCSV ?? (type == .json))
         self.pipeline = pipeline
         self.created = created
         self.updated = updated
@@ -270,6 +276,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
             formatter: formatter,
             rules: rules,
             schemaVersion: schemaVersion,
+            legacyCSV: legacyCSV,
             pipeline: pipeline,
             created: created.addingTimeInterval(1),
             updated: updated,
@@ -363,6 +370,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
             formatter: formatter,
             rules: rules,
             schemaVersion: schemaVersion,
+            legacyCSV: legacyCSV,
             pipeline: pipeline,
             created: Date(),
             updated: nil,

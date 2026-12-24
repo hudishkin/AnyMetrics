@@ -24,6 +24,7 @@ Release builds ignore a server picked in the Dev Menu by an earlier debug build.
 ## Conventions
 
 - JSON in and out. Requests send `Accept: application/json`; requests with a body send `Content-Type: application/json`. `null` fields are dropped from request bodies.
+- When available, iOS sends its marketing version (`CFBundleShortVersionString`) on every Builder API request, including public endpoints. For example, `X-AnyMetrics-App-Version: 4.3.0`. The header is optional for older clients and excludes the build number. Use `X-AnyMetrics-Capabilities` to determine which results the client can read.
 - Dates are ISO 8601, with or without fractional seconds.
 - Signed-in calls send `Authorization: Bearer <token>`. The token is opaque to the client.
 - A `401` drops the stored session for the current server only.
@@ -122,14 +123,35 @@ Job (fields other than `jobId`, `status`, `prompt`, `createdAt` are optional):
 |---|---|
 | `dialog` | Questions asked so far, oldest first: `{ question, askedAt, answer?, answeredAt? }` |
 | `question` | Open question while `needs_input`: `{ text, options, allowsFreeText, optionPreviews? }`. Non-empty `options` are answer buttons (send that exact string). Empty `options` means free text only. When `allowsFreeText` is `false`, disable free-text input and only accept a choice from `options`. When `optionPreviews` is present, match each preview’s `option` to `options` and show `url` (and optional `snippet`) so the user can open the source before answering. |
-| `result` | On `completed`: `{ metric, validation, source }` |
+| `result` | On `completed`: `{ metric, validation, source, requiredCsvFeatures? }` |
 | `draft` | Metric found but not yet validated: `{ metric, validated }` |
 | `alternative` | A metric that needs something from the user: `{ reason, metric, requirement }` |
 | `requirement` | What the user must supply: `{ kind: api_key / account / other, text, url? }` |
 | `error` | On `failed`: an error object as above |
 
-A generated `metric` has the same shape as a Gallery metric: `id`, `title`, `measure`, `type` (`json` / `web` / `checkStatus`), `resultKind` (`content` / `image`), `interval`, `request { url, method: GET / HEAD, headers }`, `formatter`, `rules`, and optional `author`, `description`, `website`.
+For clients that advertise CSV extensions, `result.requiredCsvFeatures` lists the features observed during CSV validation. An empty list means the standard parser is sufficient. A missing list means the layout is unknown. This field is separate from the metric recipe.
+
+A generated `metric` has the same shape as a Gallery metric: `id`, `title`, `measure`, `type` (`json` / `web` / `checkStatus` / `csv` / `rss` / `atom` / `xml`), `resultKind` (`content` / `image`), `interval`, `request { url, method: GET / HEAD, headers }`, `formatter`, `rules`, and optional `author`, `description`, `website`.
+
+### Metric file compatibility
+
+File version and recipe `schemaVersion` are independent. Export uses `0.3` for strict row selection, text extraction and extended CSV parsing (including auto-detection). A table saved with the extended parser stays on `0.3` when its layout is unknown. Verified plain CSV, earlier recipes and style-only files use `0.2`. Import also accepts `0.1` and bare metrics. The released 4.3.0 app rejects `0.3`.
+
+### Unified extraction
+
+The app sends `parserFeatures: ["inlineRules"]` during generation and when reading history. All extraction logic lives in `rules.parseRules`. A rule such as `rows.*[detail.code=A].*one.price | leadingNumber` selects a unique row and then extracts the number. See the [parsing rules](../README.md#parsing-rules) for the full syntax.
+
+The app reads saved expressions directly from `rules.parseRules`. Clients without `inlineRules` can still read ordinary paths. For an incompatible expression the API returns `CLIENT_UPDATE_REQUIRED` and preserves the original job.
+
+| Expression | Result |
+|---|---|
+| `rates.*[currency=EUR].*one.rate` | Read the rate from exactly one row whose currency is EUR. |
+| `rows.*[detail.code=A].*one.price &#124; leadingNumber` | Read the leading number in a price such as `42 USD`. |
+| `days.*[day=@today(Europe/Paris)].*one.value` | Re-evaluate the local calendar day on each refresh. |
+| `.release &#124; version` | Extract one three-part version from the text of the last CSS match. |
+
+Only schema 2 content recipes without a pipeline support these extensions. A strict filter matches a string exactly. Zero or multiple matches fail without falling back to an array index. Ordinary filters with `*first` keep their existing behavior. One strict filter may use up to four nested keys. Quote keys containing literal dots and values containing punctuation with double quotes. Escape a quote by doubling it. A quoted `"@today(UTC)"` is a literal string.
 
 ## What leaves the device
 
-Only the user's own input to generation reaches the server: the prompt, the locale, and answers to follow-up questions. Saved metrics — their URLs, headers, keys and values — are never sent. The client also has a `POST /v1/metrics/validate` call, but no screen uses it.
+The Builder API receives the app version in a request header. The app does not add this header to metric source requests. Generation sends the prompt, locale, client capabilities, and answers to follow-up questions. Editing a metric with AI also sends the selected configuration as `sourceMetric` as described above. The client also has a `POST /v1/metrics/validate` call, but no screen uses it.
