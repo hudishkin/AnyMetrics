@@ -14,6 +14,8 @@ extension RequestFormView {
         var httpMethodType: HTTPMethodType = .GET
         var resultKind: MetricResultKind = .content
         var typeMetric: TypeMetric = .json
+        var schemaVersion: Int = RuntimeCapabilities.current.schemaVersion
+        var legacyCSV = false
         var httpHeaders: [String: String] = [:]
         var requestBody: String = ""
         var timeout: Double?
@@ -41,6 +43,8 @@ extension RequestFormView {
             httpMethodType = .init(rawValue: metric.request?.method ?? "") ?? .GET
             resultKind = metric.resultKind
             typeMetric = metric.type
+            schemaVersion = metric.schemaVersion
+            legacyCSV = metric.legacyCSV
             httpHeaders = metric.request?.headers ?? [:]
             requestBody = metric.request?.requestBody ?? ""
             timeout = metric.request?.timeout

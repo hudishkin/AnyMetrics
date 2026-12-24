@@ -8,6 +8,7 @@ extension ParseRules: Codable {}
 
 public extension Metric {
     enum CodingKeys: String, CodingKey {
+        case extendedCSV
         case id, title, measure, request, type, resultKind, valueKind, result, resultImagePath, resultWithError, refreshFailed, rules, schemaVersion, pipeline, created, updated, style, formatter, author, description, website, interval, widgetDesign, widgetAppearance, pro, lock, access
     }
 
@@ -24,8 +25,12 @@ public extension Metric {
         measure = try container.decode(String.self, forKey: CodingKeys.measure)
         request = try container.decodeIfPresent(RequestData.self, forKey: CodingKeys.request)
         type = try container.decode(TypeMetric.self, forKey: CodingKeys.type)
-        rules = try? container.decodeIfPresent(ParseRules.self, forKey: CodingKeys.rules)
+        rules = try container.decodeIfPresent(ParseRules.self, forKey: CodingKeys.rules)
         schemaVersion = (try? container.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? 1
+        // Missing on the released app. Advanced rules already imply the new parser.
+        if type == .csv, schemaVersion >= 2, rules?.record == nil, rules?.textPart == nil {
+            legacyCSV = (try? container.decode(Bool.self, forKey: .extendedCSV)) != true
+        }
         pipeline = try? container.decodeIfPresent(TransformPipeline.self, forKey: .pipeline)
         created = (try? container.decodeIfPresent(Date.self, forKey: CodingKeys.created)) ?? Date()
         updated = try? container.decodeIfPresent(Date.self, forKey: CodingKeys.updated)
@@ -60,9 +65,12 @@ public extension Metric {
         try container.encode(measure, forKey: .measure)
         try container.encodeIfPresent(request, forKey: .request)
         try container.encode(type, forKey: .type)
-        try? container.encodeIfPresent(rules, forKey: .rules)
+        try container.encodeIfPresent(rules, forKey: .rules)
         if schemaVersion > 1 {
             try container.encode(schemaVersion, forKey: .schemaVersion)
+            if type == .csv && !legacyCSV {
+                try container.encode(true, forKey: .extendedCSV)
+            }
         }
         try container.encodeIfPresent(pipeline, forKey: .pipeline)
         try container.encode(created, forKey: .created)
@@ -144,11 +152,13 @@ public extension MetricStyle {
 
 public extension ParseRules {
     enum CodingKeys: String, CodingKey {
-        case parseRules, type, value, caseSensitive
+        case parseRules, type, value, caseSensitive, record, textPart
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        record = try container.decodeIfPresent(RecordMatch.self, forKey: .record)
+        textPart = try container.decodeIfPresent(TextPart.self, forKey: .textPart)
         parseRules = try? container.decodeIfPresent(String.self, forKey: .parseRules)
         type = (try? container.decodeIfPresent(ParseRules.RuleType.self, forKey: .type)) ?? .none
         value = try? container.decodeIfPresent(String.self, forKey: .value)
@@ -157,6 +167,8 @@ public extension ParseRules {
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(record, forKey: .record)
+        try container.encodeIfPresent(textPart, forKey: .textPart)
         try container.encode(self.caseSensitive, forKey: .caseSensitive)
         try container.encode(self.parseRules ?? "", forKey: .parseRules)
         try container.encode(self.value ?? "", forKey: .value)

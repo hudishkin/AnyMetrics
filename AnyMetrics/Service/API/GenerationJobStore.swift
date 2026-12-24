@@ -145,7 +145,15 @@ struct GenerationJobStore {
         let storageKey = key(serverID)
         guard let data = defaults.data(forKey: storageKey), !data.isEmpty else { return [] }
         do {
-            return try Self.decoder.decode([GenerationJobRecord].self, from: data)
+            var records = try Self.decoder.decode([GenerationJobRecord].self, from: data)
+            // A previous app build may have cached a reader-specific failure.
+            // Keep the summary so opening it fetches fresh details without resubmitting.
+            for index in records.indices where records[index].jobId != nil
+                && records[index].job?.error?.code == "CLIENT_UPDATE_REQUIRED" {
+                records[index].job = nil
+                records[index].failure = nil
+            }
+            return records
         } catch {
             let backup = corruptKey(serverID)
             if defaults.data(forKey: backup) == nil {

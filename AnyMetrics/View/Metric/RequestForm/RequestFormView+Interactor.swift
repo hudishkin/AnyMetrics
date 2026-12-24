@@ -115,7 +115,10 @@ extension RequestFormView {
                 return Response(image: data)
             }
             guard !data.isEmpty,
-                  let document = try? MetricResponseDocument(data: data, type: input.typeMetric, url: resolved),
+                  let document = try? MetricResponseDocument(
+                      data: data, type: input.typeMetric, url: resolved, schemaVersion: input.schemaVersion,
+                      legacyCSV: input.typeMetric == .csv && input.legacyCSV
+                  ),
                   let text = document.displayText, !text.isEmpty
             else { throw UnsupportedResponse() }
             return Response(document: document, text: text)

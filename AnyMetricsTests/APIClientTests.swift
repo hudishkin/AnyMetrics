@@ -1,4 +1,5 @@
 import XCTest
+import AnyMetricsShared
 @testable import AnyMetrics
 
 final class APIClientTests: XCTestCase {
@@ -16,6 +17,25 @@ final class APIClientTests: XCTestCase {
                 try await transport.send(request)
             }
         )
+    }
+
+    func testAppVersionHeaderOnPublicAndAuthenticatedRequests() async throws {
+        let version = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        XCTAssertFalse(version.isEmpty)
+        transport.responses = [
+            .success((200, apiJSON(#"{"status":"ok"}"#))),
+            .success((200, apiJSON(completedJobJSON))),
+            .success((204, Data()))
+        ]
+
+        _ = try await client.health()
+        _ = try await client.job(apiJobID)
+        try await client.logOut()
+
+        XCTAssertEqual(transport.requests.count, 3)
+        for request in transport.requests {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-AnyMetrics-App-Version"), version)
+        }
     }
 
     func testHealthUsesTheLocalOriginAndNoSession() async throws {
@@ -215,6 +235,10 @@ final class APIClientTests: XCTestCase {
 
         let job = try await client.job(apiJobID)
 
+        let header = try XCTUnwrap(transport.requests.first?.value(forHTTPHeaderField: "X-AnyMetrics-Capabilities"))
+        let profile = try JSONDecoder().decode(RuntimeCapabilities.self, from: Data(header.utf8))
+        XCTAssertEqual(profile, .current)
+        XCTAssertLessThanOrEqual(header.utf8.count, 4096)
         XCTAssertEqual(job.status, .completed)
         XCTAssertEqual(job.result?.metric.title, "AnyMetrics Stars")
         XCTAssertEqual(job.result?.metric.type, .json)

@@ -24,6 +24,7 @@ Release builds ignore a server picked in the Dev Menu by an earlier debug build.
 ## Conventions
 
 - JSON in and out. Requests send `Accept: application/json`; requests with a body send `Content-Type: application/json`. `null` fields are dropped from request bodies.
+- When available, iOS sends its marketing version (`CFBundleShortVersionString`) on every Builder API request, including public endpoints. For example, `X-AnyMetrics-App-Version: 4.3.0`. The header is optional for older clients and excludes the build number. Use `X-AnyMetrics-Capabilities` to determine which results the client can read.
 - Dates are ISO 8601, with or without fractional seconds.
 - Signed-in calls send `Authorization: Bearer <token>`. The token is opaque to the client.
 - A `401` drops the stored session for the current server only.
@@ -132,4 +133,4 @@ A generated `metric` has the same shape as a Gallery metric: `id`, `title`, `mea
 
 ## What leaves the device
 
-Only the user's own input to generation reaches the server: the prompt, the locale, and answers to follow-up questions. Saved metrics — their URLs, headers, keys and values — are never sent. The client also has a `POST /v1/metrics/validate` call, but no screen uses it.
+The Builder API receives the app version in a request header. The app does not add this header to metric source requests. Generation sends the prompt, locale, client capabilities, and answers to follow-up questions. Editing a metric with AI also sends the selected configuration as `sourceMetric` as described above. The client also has a `POST /v1/metrics/validate` call, but no screen uses it.

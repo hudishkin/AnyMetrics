@@ -63,6 +63,8 @@ enum GeneratedMetricAdapter {
             BuilderAPI.RulesInput(
                 type: BuilderAPI.Rules.Kind(rawValue: $0.type.rawValue) ?? .none,
                 parseRules: $0.parseRules,
+                record: $0.record,
+                textPart: $0.textPart,
                 value: $0.value,
                 caseSensitive: $0.caseSensitive
             )
@@ -118,7 +120,9 @@ enum GeneratedMetricAdapter {
                 parseRules: generated.rules.parseRules,
                 type: ParseRules.RuleType(rawValue: generated.rules.type.rawValue) ?? .none,
                 value: generated.rules.value,
-                caseSensitive: generated.rules.caseSensitive
+                caseSensitive: generated.rules.caseSensitive,
+                record: generated.rules.record,
+                textPart: generated.rules.textPart
             ),
             schemaVersion: generated.schemaVersion ?? 1,
             pipeline: generated.pipeline,

@@ -21,6 +21,63 @@ public enum DocumentPath {
         resolveValue(segments: split(path), startIndex: 0, current: json, validate: true)
     }
 
+    /// Resolve a named record on every read. Do not reuse the sample index
+    /// if the selected record has disappeared or is no longer unique.
+    static func resolve(_ path: String, in json: JSON, record: ParseRules.RecordMatch, now: Date) -> String? {
+        let segments = split(path)
+        guard segments.indices.contains(record.segment), record.segment < 300,
+              (1...4).contains(record.keys.count),
+              record.keys.allSatisfy({ (1...64).contains($0.utf16.count) }) else { return nil }
+        let expected: String
+        switch (record.equals, record.todayIn) {
+        case (.some(let value), nil):
+            guard (1...80).contains(value.utf16.count) else { return nil }
+            expected = value
+        case (nil, .some(let zone)):
+            guard let timeZone = TimeZone(identifier: zone) else { return nil }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            let parts = calendar.dateComponents([.year, .month, .day], from: now)
+            guard let y = parts.year, let m = parts.month, let d = parts.day else { return nil }
+            expected = String(format: "%04d-%02d-%02d", y, m, d)
+        default: return nil
+        }
+        var current = json
+        for segment in segments.prefix(record.segment) {
+            if let filter = parseFilter(segment) {
+                current = applyFilter(filter, json: current)
+            } else if let rows = current.array {
+                let index: Int?
+                switch segment {
+                case "*last": index = rows.indices.last
+                case "*first": index = rows.indices.first
+                default: index = Int(segment)
+                }
+                guard let index, rows.indices.contains(index) else { return nil }
+                current = rows[index]
+            } else {
+                guard current.type == .dictionary else { return nil }
+                current = current[segment]
+            }
+        }
+        let step = segments[record.segment]
+        guard step == "*first" || step == "*last" || step.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil,
+              let rows = current.array else { return nil }
+        var match: JSON?
+        records: for row in rows {
+            var field = row
+            for key in record.keys {
+                guard field.type == .dictionary else { continue records }
+                field = field[key]
+            }
+            guard let string = field.string, string.utf8.elementsEqual(expected.utf8) else { continue }
+            guard match == nil else { return nil }
+            match = row
+        }
+        guard let match else { return nil }
+        return resolveValue(segments: segments, startIndex: record.segment + 1, current: match, validate: true)
+    }
+
     /// Split a path into segments, respecting `"quoted"` parts (escape `""` inside quotes).
     public static func split(_ path: String) -> [String] {
         guard !path.isEmpty else { return [] }

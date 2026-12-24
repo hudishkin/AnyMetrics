@@ -9,6 +9,8 @@ public struct RuntimeCapabilities: Hashable, Sendable, Codable, Equatable {
     public var methods: [String]
     public var transforms: [String]
     public var formats: [String]
+    public var csvFeatures: [String]?
+    public var parserFeatures: [String]?
     public var dynamicDateParams: Bool
     public var unitConversion: Bool
     public var maxTransformSteps: Int
@@ -22,7 +24,9 @@ public struct RuntimeCapabilities: Hashable, Sendable, Codable, Equatable {
         formats: [String],
         dynamicDateParams: Bool,
         unitConversion: Bool,
-        maxTransformSteps: Int
+        maxTransformSteps: Int,
+        csvFeatures: [String]? = nil,
+        parserFeatures: [String]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.metricTypes = metricTypes
@@ -33,6 +37,8 @@ public struct RuntimeCapabilities: Hashable, Sendable, Codable, Equatable {
         self.dynamicDateParams = dynamicDateParams
         self.unitConversion = unitConversion
         self.maxTransformSteps = maxTransformSteps
+        self.csvFeatures = csvFeatures
+        self.parserFeatures = parserFeatures
     }
 
     /// Capabilities of this app build.
@@ -49,6 +55,8 @@ public struct RuntimeCapabilities: Hashable, Sendable, Codable, Equatable {
         formats: ["json", "html", "rss", "atom", "xml", "csv"],
         dynamicDateParams: true,
         unitConversion: true,
-        maxTransformSteps: TransformPipelineEvaluator.maxSteps
+        maxTransformSteps: TransformPipelineEvaluator.maxSteps,
+        csvFeatures: ["semicolon", "tab", "multiline", "preamble"],
+        parserFeatures: ["record", "textPart"]
     )
 }

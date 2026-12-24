@@ -178,6 +178,8 @@ public final class MetricHistoryStore: @unchecked Sendable {
         existing.type != incoming.type
             || existing.resultKind != incoming.resultKind
             || existing.valueKind != incoming.valueKind
+            || existing.schemaVersion != incoming.schemaVersion
+            || existing.legacyCSV != incoming.legacyCSV
             || existing.pipeline != incoming.pipeline
             || !sameRequest(existing.request, incoming.request)
             || !sameRules(existing.rules, incoming.rules)
@@ -202,6 +204,7 @@ public final class MetricHistoryStore: @unchecked Sendable {
         let left = lhs ?? .default
         let right = rhs ?? .default
         return normalizedText(left.parseRules) == normalizedText(right.parseRules)
+            && left.record == right.record && left.textPart == right.textPart
             && left.type == right.type
             && normalizedText(left.value) == normalizedText(right.value)
             && left.caseSensitive == right.caseSensitive

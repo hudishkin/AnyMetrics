@@ -466,6 +466,8 @@ enum BuilderAPI {
 
         var type: Kind
         var parseRules: String? = nil
+        var record: ParseRules.RecordMatch? = nil
+        var textPart: ParseRules.TextPart? = nil
         var value: String? = nil
         var caseSensitive: Bool
     }
@@ -503,6 +505,8 @@ enum BuilderAPI {
     struct RulesInput: Codable, Equatable {
         var type: Rules.Kind? = nil
         var parseRules: String? = nil
+        var record: ParseRules.RecordMatch? = nil
+        var textPart: ParseRules.TextPart? = nil
         var value: String? = nil
         var caseSensitive: Bool? = nil
     }

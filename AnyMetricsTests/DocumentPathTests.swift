@@ -4,6 +4,64 @@ import SwiftyJSON
 
 final class DocumentPathTests: XCTestCase {
 
+
+    func testTableDialectsAndLegacyRecipe() throws {
+        let data = Data("\u{FEFF}feed;daily\r\n\r\nid;note;value\r\nx;\"a;\"\"b\"\"\r\nc\";17\r\ny;d;18".utf8)
+        let rows = try XCTUnwrap(FeedFormats.jsonObject(from: data, kind: .csv)["rows"] as? [[String: String]])
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows.first?["note"], "a;\"b\"\r\nc")
+        XCTAssertEqual(rows.last?["value"], "18")
+        let tsv = Data("id\tvalue\na\t10".utf8)
+        XCTAssertEqual(FeedFormats.detect(data: tsv), .csv)
+        let legacy = try MetricResponseDocument(data: tsv, type: .csv, schemaVersion: 1)
+        XCTAssertThrowsError(try legacy.evaluate(rules: .init(parseRules: "rows.0.value"), formatter: .default, pipeline: nil, validatePath: true))
+        let modern = try MetricResponseDocument(data: tsv, type: .csv, schemaVersion: 2)
+        guard case .value("10") = try modern.evaluate(rules: .init(parseRules: "rows.0.value"), formatter: .default, pipeline: nil)
+        else { return XCTFail("Missing tab-separated cell") }
+    }
+
+    func testRecordFollowsIdentityAndRequiresUniqueMatch() throws {
+        let rules = try JSONDecoder().decode(ParseRules.self, from: Data(#"{"parseRules":"rows.0.n","record":{"segment":1,"keys":["detail","name"],"equals":"A"},"textPart":"leadingNumber"}"#.utf8))
+        func read(_ names: [String], version: Int = 2) throws -> String {
+            let rows = names.enumerated().map { ["detail": ["name": $1], "n": "\($0 + 10) items"] as [String: Any] }
+            let data = try JSONSerialization.data(withJSONObject: ["rows": rows])
+            let doc = try MetricResponseDocument(data: data, type: .json, schemaVersion: version)
+            guard case .value(let value) = try doc.evaluate(rules: rules, formatter: .default, pipeline: nil)
+            else { return "" }
+            return value
+        }
+        XCTAssertEqual(try read(["A", "B"]), "10")
+        XCTAssertEqual(try read(["B", "A"]), "11")
+        XCTAssertThrowsError(try read(["B"]))
+        XCTAssertThrowsError(try read(["A", "A"]))
+        XCTAssertThrowsError(try read(["A"], version: 1))
+    }
+
+    func testRecordUsesLocalCalendarOnEachRefresh() throws {
+        let rules = try JSONDecoder().decode(ParseRules.self, from: Data(#"{"parseRules":"rows.1.v","record":{"segment":1,"keys":["day"],"todayIn":"America/New_York"}}"#.utf8))
+        let doc = try MetricResponseDocument(data: Data("day,v\n1969-12-31,7\n1970-01-01,9".utf8), type: .csv)
+        for (seconds, expected) in [(0, "7"), (21600, "9")] {
+            guard case .value(let value) = try doc.evaluate(rules: rules, formatter: .default, pipeline: nil, now: Date(timeIntervalSince1970: Double(seconds)))
+            else { return XCTFail("Missing local date") }
+            XCTAssertEqual(value, expected)
+        }
+    }
+
+    func testRowLabelAndVersionMustBeUnambiguous() throws {
+        func read(_ labels: [String], _ text: String = "Release v1.2.3") throws -> String {
+            let rows = labels.map { "<tr><td>\($0)</td><td>\(text)</td></tr>" }.joined()
+            let doc = try MetricResponseDocument(data: Data("<table>\(rows)</table>".utf8), type: .web)
+            let rules = ParseRules(parseRules: "table tr:has(td:nth-child(1):contains(Lima)) > td:nth-child(2)", textPart: .version)
+            guard case .value(let value) = try doc.evaluate(rules: rules, formatter: .default, pipeline: nil)
+            else { return "" }
+            return value
+        }
+        XCTAssertEqual(try read(["Cusco", "Lima"]), "1.2.3")
+        XCTAssertThrowsError(try read(["Lima", "Lima"]))
+        XCTAssertThrowsError(try read(["Lima Norte"]))
+        XCTAssertThrowsError(try read(["Lima"], "v1.2.3 and v2.3.4"))
+    }
+
     func testBasicNavigation() {
         let json = JSON([
             "data": ["items": ["apple", "google", "facebook"]]
@@ -83,9 +141,15 @@ final class DocumentPathTests: XCTestCase {
                 parseRules: item["parseRules"] as? String,
                 type: ParseRules.RuleType(rawValue: item["ruleType"] as? String ?? "none") ?? .none,
                 value: item["ruleValue"] as? String,
-                caseSensitive: item["caseSensitive"] as? Bool ?? false
+                caseSensitive: item["caseSensitive"] as? Bool ?? false,
+                record: try (item["record"] as? [String: Any]).map {
+                    try JSONDecoder().decode(ParseRules.RecordMatch.self, from: JSONSerialization.data(withJSONObject: $0))
+                },
+                textPart: (item["textPart"] as? String).flatMap(ParseRules.TextPart.init(rawValue:))
             )
-            let parser = MetricResponseParser(type: type, formatter: formatter, rules: rules)
+            let parser = MetricResponseParser(
+                type: type, formatter: formatter, rules: rules, schemaVersion: item["schemaVersion"] as? Int ?? 1
+            )
             let actual: String
             switch try? parser.parse(Data((item["body"] as! String).utf8)) {
             case .value(let value): actual = "V:\(value)"

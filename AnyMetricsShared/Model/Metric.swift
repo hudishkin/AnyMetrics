@@ -45,14 +45,33 @@ public struct ParseRules: Hashable, Sendable {
         case none, equal, contains
     }
 
+    public enum TextPart: String, Codable, Hashable, Sendable {
+        case version, leadingNumber
+    }
+
+    /// Re-evaluated at the specified array step on every refresh.
+    public struct RecordMatch: Codable, Hashable, Sendable {
+        public let segment: Int
+        public let keys: [String]
+        public let equals: String?
+        public let todayIn: String?
+    }
+
     public static let `default` = ParseRules()
 
     public var parseRules: String?
     public var type: RuleType = .none
     public var value: String?
     public var caseSensitive = false
+    public var record: RecordMatch?
+    public var textPart: TextPart?
 
-    public init(parseRules: String? = nil, type: RuleType = .none, value: String? = nil, caseSensitive: Bool = false) {
+    public init(
+        parseRules: String? = nil, type: RuleType = .none, value: String? = nil, caseSensitive: Bool = false,
+        record: RecordMatch? = nil, textPart: TextPart? = nil
+    ) {
+        self.record = record
+        self.textPart = textPart
         self.parseRules = parseRules
         self.type = type
         self.value = value
@@ -118,6 +137,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
 
     /// Recipe schema generation. Missing / 1 = legacy parseRules only.
     public var schemaVersion: Int = 1
+    /// The original v2 client also used comma-only CSV with physical lines.
+    public var legacyCSV: Bool = false
     /// Optional declarative pipeline (schemaVersion ≥ 2).
     public var pipeline: TransformPipeline?
 
@@ -175,6 +196,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
         formatter: MetricValueFormatter? = nil,
         rules: ParseRules? = nil,
         schemaVersion: Int = 1,
+        legacyCSV: Bool = false,
         pipeline: TransformPipeline? = nil,
         created: Date = Date(),
         updated: Date? = nil,
@@ -199,6 +221,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
         self.formatter = formatter
         self.rules = rules
         self.schemaVersion = schemaVersion
+        self.legacyCSV = legacyCSV
         self.pipeline = pipeline
         self.created = created
         self.updated = updated
@@ -270,6 +293,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
             formatter: formatter,
             rules: rules,
             schemaVersion: schemaVersion,
+            legacyCSV: legacyCSV,
             pipeline: pipeline,
             created: created.addingTimeInterval(1),
             updated: updated,
@@ -363,6 +387,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
             formatter: formatter,
             rules: rules,
             schemaVersion: schemaVersion,
+            legacyCSV: legacyCSV,
             pipeline: pipeline,
             created: Date(),
             updated: nil,

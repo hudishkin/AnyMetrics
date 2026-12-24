@@ -53,7 +53,6 @@ extension MetricFormView {
                     case .setMaxLengthValue(let length): form.maxLengthValue = length
                     case .useManualPath:
                         form.pipeline = nil
-                        form.schemaVersion = 1
                         form.parseRules = ""
                     case .syncResponse(let request):
                         form.prepareAppearance(for: request.resultKind)
@@ -81,6 +80,8 @@ extension MetricFormView.VState {
         fraction = metric.formatter?.fraction
         formatType = metric.formatter?.format ?? .none
         parseRules = metric.rules?.parseRules ?? ""
+        record = metric.rules?.record
+        textPart = metric.rules?.textPart
         typeRule = metric.rules?.type ?? .none
         parseConfigurationValue = metric.rules?.value ?? ""
         caseSensitive = metric.rules?.caseSensitive ?? false

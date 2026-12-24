@@ -1,5 +1,47 @@
 [
  {
+  "name": "semicolon metadata CRLF and escaped multiline field",
+  "type": "csv",
+  "schemaVersion": 2,
+  "body": "﻿feed;daily\r\n\r\nid;note;value\r\nx;\"a;\"\"b\"\"\r\nc\";17\r\ny;d;18",
+  "parseRules": "rows.0.note",
+  "expected": "V:a;\"b\"\r\nc"
+ },
+ {
+  "name": "tab separated rows",
+  "type": "csv",
+  "schemaVersion": 2,
+  "body": "a\tb\n1\t2",
+  "parseRules": "rows.0.b",
+  "expected": "V:2"
+ },
+ {
+  "name": "stable nested identity and number",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"rows\":[{\"key\":{\"id\":\"b\"},\"n\":\"9 items\"},{\"key\":{\"id\":\"a\"},\"n\":\"12 items\"}]}",
+  "parseRules": "rows.0.n",
+  "record": {
+   "segment": 1,
+   "keys": [
+    "key",
+    "id"
+   ],
+   "equals": "a"
+  },
+  "textPart": "leadingNumber",
+  "expected": "V:12"
+ },
+ {
+  "name": "version in a labeled table row",
+  "type": "web",
+  "schemaVersion": 2,
+  "body": "<table><tr><td>Stable</td><td>Release v3.8.2</td></tr></table>",
+  "parseRules": "table tr:has(td:nth-child(1):contains(Stable)) > td:nth-child(2)",
+  "textPart": "version",
+  "expected": "V:3.8.2"
+ },
+ {
   "name": "web simple class",
   "type": "web",
   "body": "<!doctype html><html><head><title>T</title></head><body><div class=\"p\">42</div></body></html>",
