@@ -80,8 +80,6 @@ extension MetricFormView.VState {
         fraction = metric.formatter?.fraction
         formatType = metric.formatter?.format ?? .none
         parseRules = metric.rules?.parseRules ?? ""
-        record = metric.rules?.record
-        textPart = metric.rules?.textPart
         typeRule = metric.rules?.type ?? .none
         parseConfigurationValue = metric.rules?.value ?? ""
         caseSensitive = metric.rules?.caseSensitive ?? false

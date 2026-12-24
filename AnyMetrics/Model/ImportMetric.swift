@@ -31,8 +31,7 @@ struct MetricExportIncludes: Codable, Equatable {
 
 struct MetricItemImportData {
 
-    static let VERSION_JSON = "0.2"
-    static let supportedVersions: Set<String> = ["0.1", "0.2"]
+    static let supportedVersions: Set<String> = ["0.1", "0.2", "0.3"]
 
     let version: String
     var author: String?
@@ -40,15 +39,13 @@ struct MetricItemImportData {
     var includes: MetricExportIncludes?
     var payload: Metric?
 
-    private init() {
-        self.version = Self.VERSION_JSON
-    }
-
-    private init(author: String, created: Date = Date(), payload: Metric) {
-        self.version = Self.VERSION_JSON
-        self.author = author
-        self.created = created
+    private init(payload: Metric, includes: MetricExportIncludes) {
+        // Old readers silently drop unknown rules. Gate the file, not the recipe schema.
+        version = payload.requiresExtendedParser ? "0.3" : "0.2"
         self.payload = payload
+        self.includes = includes
+        author = payload.author
+        created = Date()
     }
 
     static func exportData(for metric: Metric, options: MetricExportOptions = .default) throws -> MetricItemImportData {
@@ -86,12 +83,7 @@ struct MetricItemImportData {
             sanitized.widgetDesign = nil
         }
 
-        var data = MetricItemImportData()
-        data.author = sanitized.author
-        data.created = Date()
-        data.includes = includes
-        data.payload = sanitized
-        return data
+        return MetricItemImportData(payload: sanitized, includes: includes)
     }
 
     static func fileName(title: String, id: UUID) -> String {

@@ -8,6 +8,7 @@ enum GeneratedMetricAdapter {
             let displayed = displayedValue(result.validation)
             return makeMetric(
                 generated: result.metric,
+                requiredCsvFeatures: result.requiredCsvFeatures,
                 result: displayed.result,
                 failed: displayed.failed,
                 created: job.createdAt,
@@ -60,13 +61,12 @@ enum GeneratedMetricAdapter {
             )
         }
         let rules: BuilderAPI.RulesInput? = metric.rules.map {
-            BuilderAPI.RulesInput(
-                type: BuilderAPI.Rules.Kind(rawValue: $0.type.rawValue) ?? .none,
+            if $0.type == .none { return BuilderAPI.RulesInput(parseRules: $0.parseRules) }
+            return BuilderAPI.RulesInput(
+                type: BuilderAPI.Rules.Kind(rawValue: $0.type.rawValue),
                 parseRules: $0.parseRules,
-                record: $0.record,
-                textPart: $0.textPart,
                 value: $0.value,
-                caseSensitive: $0.caseSensitive
+                caseSensitive: $0.caseSensitive ? true : nil
             )
         }
         return BuilderAPI.MetricInput(
@@ -89,6 +89,7 @@ enum GeneratedMetricAdapter {
 
     private static func makeMetric(
         generated: BuilderAPI.GeneratedMetric,
+        requiredCsvFeatures: [String]? = nil,
         result: String,
         failed: Bool,
         created: Date,
@@ -120,11 +121,10 @@ enum GeneratedMetricAdapter {
                 parseRules: generated.rules.parseRules,
                 type: ParseRules.RuleType(rawValue: generated.rules.type.rawValue) ?? .none,
                 value: generated.rules.value,
-                caseSensitive: generated.rules.caseSensitive,
-                record: generated.rules.record,
-                textPart: generated.rules.textPart
+                caseSensitive: generated.rules.caseSensitive
             ),
             schemaVersion: generated.schemaVersion ?? 1,
+            legacyCSV: generated.type == .csv ? requiredCsvFeatures?.isEmpty : nil,
             pipeline: generated.pipeline,
             created: created,
             updated: updated,

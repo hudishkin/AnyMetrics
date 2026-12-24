@@ -28,24 +28,6 @@ public extension ParseRules {
     }
 }
 
-private extension ParseRules.TextPart {
-    func extract(_ text: String) throws -> String {
-        let pattern: String
-        switch self {
-        case .leadingNumber:
-            pattern = #"^([+-]?[0-9]+(?:\.[0-9]+)?)\s+(?=[^\s0-9])"#
-        case .version:
-            pattern = #"(?<![A-Za-z0-9_.-])[vV]?([0-9]+\.[0-9]+\.[0-9]+)(?![A-Za-z0-9_.-])"#
-        }
-        let regex = try NSRegularExpression(pattern: pattern)
-        let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
-        guard matches.count == 1, let range = Range(matches[0].range(at: 1), in: text) else {
-            throw MetricResponseDocument.EvaluationError.missingField
-        }
-        return String(text[range])
-    }
-}
-
 final class MetricResponseParser {
     enum ParserError: Error {
         case parseFailed
@@ -82,8 +64,8 @@ final class MetricResponseParser {
     }
 
     func parse(_ data: Data?, contentType: String? = nil, url: URL? = nil) throws -> ParseResult {
-        if rules.record != nil || rules.textPart != nil {
-            guard schemaVersion >= 2, data != nil, type != .checkStatus, pipeline == nil else { throw ParserError.parseFailed }
+        if (type == .checkStatus || data == nil) && rules.requiresExtendedParser {
+            throw ParserError.parseFailed
         }
         if type == .checkStatus { return .status(true) }
         guard let data else {
@@ -107,6 +89,8 @@ public struct MetricResponseDocument {
 
     private let body: Body
     private let schemaVersion: Int
+    /// Only known after inspecting a CSV response, including automatic detection.
+    public private(set) var requiresExtendedCSV: Bool?
 
     public init(
         data: Data, type: TypeMetric, contentType: String? = nil, url: URL? = nil,
@@ -135,7 +119,16 @@ public struct MetricResponseDocument {
         case .xml: kind = .xml
         case .checkStatus: throw FetcherError.parseFailed
         }
-        let projected = try FeedFormats.jsonData(from: data, kind: kind, legacyCSV: schemaVersion < 2 || legacyCSV)
+        let projected: Data
+        if kind == .csv, schemaVersion >= 2, !legacyCSV {
+            let table = FeedFormats.parseCSV(String(decoding: data, as: UTF8.self))
+            // Some tables can only be detected by the new sniffer, even with a comma separator.
+            requiresExtendedCSV = table.requiresExtendedCSV || (type == .json &&
+                FeedFormats.detect(data: data, contentType: contentType, url: url, legacyCSV: true) != .csv)
+            projected = try JSONSerialization.data(withJSONObject: ["rows": table.rows])
+        } else {
+            projected = try FeedFormats.jsonData(from: data, kind: kind, legacyCSV: schemaVersion < 2 || legacyCSV)
+        }
         body = .json(try JSON(data: projected), projected)
     }
 
@@ -160,8 +153,9 @@ public struct MetricResponseDocument {
         validatePath: Bool = false,
         now: Date = Date()
     ) throws -> ParseResult {
-        let enhanced = rules.record != nil || rules.textPart != nil
-        guard !enhanced || (schemaVersion >= 2 && pipeline == nil && rules.parseRules != nil) else {
+        guard let expression = RuleExpression(rules.parseRules) else { throw EvaluationError.missingField }
+        let enhanced = expression.isExtended
+        guard !enhanced || (schemaVersion >= 2 && pipeline == nil && expression.path != nil) else {
             throw FetcherError.parseFailed
         }
         let value: String
@@ -170,30 +164,22 @@ public struct MetricResponseDocument {
             guard !enhanced, !validatePath, pipeline?.transforms.isEmpty != false else { throw FetcherError.parseFailed }
             return rules.parse(text)
         case .html(let document):
-            guard rules.record == nil, let text = document.parseValue(by: rules.parseRules ?? "") else { throw FetcherError.parseFailed }
+            guard let text = document.parseValue(by: expression) else { throw FetcherError.parseFailed }
             value = text
         case .json(let json, let data):
             if let pipeline, pipeline.schemaVersion >= 2, !pipeline.transforms.isEmpty {
                 guard case .value(let text) = TransformPipelineEvaluator.evaluate(data: json.object, pipeline: pipeline)
                 else { throw FetcherError.parseFailed }
                 value = text
-            } else if let path = rules.parseRules {
-                if let record = rules.record {
-                    guard let text = DocumentPath.resolve(path, in: json, record: record, now: now)
-                    else { throw EvaluationError.missingField }
-                    value = text
-                } else if validatePath || enhanced {
-                    guard let text = DocumentPath.resolveIfPresent(path, in: json) else { throw EvaluationError.missingField }
-                    value = text
-                } else {
-                    value = DocumentPath.resolve(path, in: json)
-                }
+            } else if expression.path != nil {
+                guard let text = DocumentPath.resolve(expression, in: json, validate: validatePath, now: now)
+                else { throw EvaluationError.missingField }
+                value = text
             } else {
                 return rules.parse(String(decoding: data, as: UTF8.self))
             }
         }
-        let extracted = try rules.textPart?.extract(value) ?? value
-        return rules.parse(formatter.formatValue(extracted))
+        return rules.parse(formatter.formatValue(value))
     }
 
     public enum EvaluationError: Error { case missingField }

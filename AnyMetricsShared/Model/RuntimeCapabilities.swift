@@ -57,6 +57,6 @@ public struct RuntimeCapabilities: Hashable, Sendable, Codable, Equatable {
         unitConversion: true,
         maxTransformSteps: TransformPipelineEvaluator.maxSteps,
         csvFeatures: ["semicolon", "tab", "multiline", "preamble"],
-        parserFeatures: ["record", "textPart"]
+        parserFeatures: ["inlineRules"]
     )
 }

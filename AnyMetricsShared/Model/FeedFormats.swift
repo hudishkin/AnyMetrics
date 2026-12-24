@@ -60,7 +60,7 @@ public enum FeedFormats {
         let text = String(decoding: data, as: UTF8.self)
         switch kind {
         case .csv:
-            return ["rows": legacyCSV ? parseLegacyCSV(text) : parseCSV(text)]
+            return ["rows": legacyCSV ? parseLegacyCSV(text) : parseCSV(text).rows]
         case .rss, .atom:
             return ["items": parseFeedItems(text, kind: kind)]
         case .xml:
@@ -101,9 +101,11 @@ public enum FeedFormats {
 
     // Keep only one logical record in flight. A newline inside double
     // quotes belongs to the field, including both scalars of CRLF.
+    @discardableResult
     private static func scanCSV(
         _ text: String, separator: Unicode.Scalar, emit: ([String]) -> Bool
-    ) {
+    ) -> Bool {
+        var multiline = false
         var cells = [String]()
         var field = String.UnicodeScalarView()
         var quoted = false
@@ -115,8 +117,10 @@ public enum FeedFormats {
             let ch = chars[i]
             chars.formIndex(after: &i)
             if quoted {
-                if ch != "\"" { field.append(ch) }
-                else if i < chars.endIndex, chars[i] == "\"" {
+                if ch != "\"" {
+                    if !multiline && CharacterSet.newlines.contains(ch) { multiline = true }
+                    field.append(ch)
+                } else if i < chars.endIndex, chars[i] == "\"" {
                     field.append(ch)
                     chars.formIndex(after: &i)
                 } else { quoted = false }
@@ -127,7 +131,7 @@ public enum FeedFormats {
             } else if CharacterSet.newlines.contains(ch) {
                 if started || !cells.isEmpty {
                     cells.append(String(field))
-                    if !emit(cells) { return }
+                    if !emit(cells) { return multiline }
                     cells.removeAll(keepingCapacity: true)
                     field = .init()
                     started = false
@@ -139,6 +143,7 @@ public enum FeedFormats {
             }
         }
         if started || !cells.isEmpty { cells.append(String(field)); _ = emit(cells) }
+        return multiline
     }
 
     private static func tableLayout(_ text: String) -> (separator: Unicode.Scalar, skip: Int)? {
@@ -177,14 +182,14 @@ public enum FeedFormats {
         return best
     }
 
-    private static func parseCSV(_ text: String) -> [[String: String]] {
+    static func parseCSV(_ text: String) -> (rows: [[String: String]], requiresExtendedCSV: Bool) {
         let layout = tableLayout(text) ?? (separator: ",", skip: 0)
         var skip = layout.skip
         var headers = [String]()
         var rows = [[String: String]]()
         var maxRows = 0
         var exceeded = false
-        scanCSV(text, separator: layout.separator) { cells in
+        let multiline = scanCSV(text, separator: layout.separator) { cells in
             if skip > 0 { skip -= 1; return true }
             if headers.isEmpty {
                 headers = uniquedCSVHeaders(cells)
@@ -199,7 +204,7 @@ public enum FeedFormats {
             rows.append(row)
             return true
         }
-        return exceeded ? [] : rows
+        return (exceeded ? [] : rows, layout.separator != "," || layout.skip > 0 || multiline)
     }
 
     private static func lines(_ text: String) -> [String] {

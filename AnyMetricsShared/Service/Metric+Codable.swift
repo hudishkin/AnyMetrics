@@ -3,13 +3,12 @@ import Foundation
 extension Metric: Codable {}
 extension RequestData: Codable {}
 extension MetricValueFormatter: Codable {}
-extension MetricStyle: Codable {}
 extension ParseRules: Codable {}
 
 public extension Metric {
     enum CodingKeys: String, CodingKey {
         case extendedCSV
-        case id, title, measure, request, type, resultKind, valueKind, result, resultImagePath, resultWithError, refreshFailed, rules, schemaVersion, pipeline, created, updated, style, formatter, author, description, website, interval, widgetDesign, widgetAppearance, pro, lock, access
+        case id, title, measure, request, type, resultKind, valueKind, result, resultImagePath, resultWithError, refreshFailed, rules, schemaVersion, pipeline, created, updated, formatter, author, description, website, interval, widgetDesign, widgetAppearance, pro, lock, access
     }
 
     init(from decoder: Decoder) throws {
@@ -25,10 +24,15 @@ public extension Metric {
         measure = try container.decode(String.self, forKey: CodingKeys.measure)
         request = try container.decodeIfPresent(RequestData.self, forKey: CodingKeys.request)
         type = try container.decode(TypeMetric.self, forKey: CodingKeys.type)
-        rules = try container.decodeIfPresent(ParseRules.self, forKey: CodingKeys.rules)
+        do {
+            rules = try container.decodeIfPresent(ParseRules.self, forKey: .rules)
+        } catch DecodingError.typeMismatch where decoder.userInfo[.metricLibrary] as? Bool == true {
+            // A malformed rules object must not invalidate the whole library. Imports stay strict.
+            rules = nil
+        }
         schemaVersion = (try? container.decodeIfPresent(Int.self, forKey: .schemaVersion)) ?? 1
-        // Missing on the released app. Advanced rules already imply the new parser.
-        if type == .csv, schemaVersion >= 2, rules?.record == nil, rules?.textPart == nil {
+        // Old files and libraries have no marker, even for JSON sources that return CSV.
+        if type == .json || (type == .csv && schemaVersion >= 2), rules?.requiresExtendedParser != true {
             legacyCSV = (try? container.decode(Bool.self, forKey: .extendedCSV)) != true
         }
         pipeline = try? container.decodeIfPresent(TransformPipeline.self, forKey: .pipeline)
@@ -58,17 +62,17 @@ public extension Metric {
         if valueKind != .auto {
             try container.encode(valueKind, forKey: .valueKind)
         }
-        try container.encode(result, forKey: .result)
+        if !result.isEmpty { try container.encode(result, forKey: .result) }
         try container.encodeIfPresent(resultImagePath, forKey: .resultImagePath)
-        try container.encode(resultWithError, forKey: .resultWithError)
-        try container.encode(refreshFailed, forKey: .refreshFailed)
+        if resultWithError { try container.encode(true, forKey: .resultWithError) }
+        if refreshFailed { try container.encode(true, forKey: .refreshFailed) }
         try container.encode(measure, forKey: .measure)
         try container.encodeIfPresent(request, forKey: .request)
         try container.encode(type, forKey: .type)
         try container.encodeIfPresent(rules, forKey: .rules)
         if schemaVersion > 1 {
             try container.encode(schemaVersion, forKey: .schemaVersion)
-            if type == .csv && !legacyCSV {
+            if usesExtendedCSV && rules?.requiresExtendedParser != true {
                 try container.encode(true, forKey: .extendedCSV)
             }
         }
@@ -124,41 +128,19 @@ public extension MetricValueFormatter {
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(self.length, forKey: .length)
+        try container.encodeIfPresent(self.length, forKey: .length)
         try container.encode(self.format, forKey: .format)
-        try container.encode(self.fraction, forKey: .fraction)
-    }
-}
-
-public extension MetricStyle {
-    enum CodingKeys: String, CodingKey {
-        case symbol, hexColor, imageURL
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        imageURL = try? container.decodeIfPresent(URL.self, forKey: .imageURL)
-        hexColor = try? container.decodeIfPresent(String.self, forKey: .hexColor)
-        symbol = (try? container.decodeIfPresent(String.self, forKey: .symbol)) ?? ""
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try? container.encodeIfPresent(self.symbol, forKey: .symbol)
-        try? container.encodeIfPresent(self.hexColor, forKey: .hexColor)
-        try? container.encodeIfPresent(self.imageURL, forKey: .imageURL)
+        try container.encodeIfPresent(self.fraction, forKey: .fraction)
     }
 }
 
 public extension ParseRules {
-    enum CodingKeys: String, CodingKey {
-        case parseRules, type, value, caseSensitive, record, textPart
+    private enum CodingKeys: String, CodingKey {
+        case parseRules, type, value, caseSensitive
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        record = try container.decodeIfPresent(RecordMatch.self, forKey: .record)
-        textPart = try container.decodeIfPresent(TextPart.self, forKey: .textPart)
         parseRules = try? container.decodeIfPresent(String.self, forKey: .parseRules)
         type = (try? container.decodeIfPresent(ParseRules.RuleType.self, forKey: .type)) ?? .none
         value = try? container.decodeIfPresent(String.self, forKey: .value)
@@ -167,11 +149,11 @@ public extension ParseRules {
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(record, forKey: .record)
-        try container.encodeIfPresent(textPart, forKey: .textPart)
-        try container.encode(self.caseSensitive, forKey: .caseSensitive)
-        try container.encode(self.parseRules ?? "", forKey: .parseRules)
-        try container.encode(self.value ?? "", forKey: .value)
-        try container.encode(self.type, forKey: .type)
+        try container.encodeIfPresent(parseRules, forKey: .parseRules)
+        if type != .none { try container.encode(type, forKey: .type) }
+        if type != .none || encoder.userInfo[.metricLibrary] as? Bool == true {
+            try container.encodeIfPresent(value, forKey: .value)
+            if caseSensitive { try container.encode(true, forKey: .caseSensitive) }
+        }
     }
 }

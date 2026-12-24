@@ -1,17 +1,5 @@
 import Foundation
 
-public struct MetricStyle: Hashable, Sendable {
-    public var symbol: String
-    public var hexColor: String?
-    public var imageURL: URL?
-
-    public init(symbol: String, hexColor: String? = nil, imageURL: URL? = nil) {
-        self.symbol = symbol
-        self.hexColor = hexColor
-        self.imageURL = imageURL
-    }
-}
-
 public enum MetricFormatterType: String, Codable, CaseIterable, Sendable {
     case none, currency
 }
@@ -45,33 +33,18 @@ public struct ParseRules: Hashable, Sendable {
         case none, equal, contains
     }
 
-    public enum TextPart: String, Codable, Hashable, Sendable {
-        case version, leadingNumber
-    }
-
-    /// Re-evaluated at the specified array step on every refresh.
-    public struct RecordMatch: Codable, Hashable, Sendable {
-        public let segment: Int
-        public let keys: [String]
-        public let equals: String?
-        public let todayIn: String?
-    }
-
     public static let `default` = ParseRules()
 
     public var parseRules: String?
     public var type: RuleType = .none
     public var value: String?
     public var caseSensitive = false
-    public var record: RecordMatch?
-    public var textPart: TextPart?
+
+    public var requiresExtendedParser: Bool { RuleExpression(parseRules)?.isExtended != false }
 
     public init(
-        parseRules: String? = nil, type: RuleType = .none, value: String? = nil, caseSensitive: Bool = false,
-        record: RecordMatch? = nil, textPart: TextPart? = nil
+        parseRules: String? = nil, type: RuleType = .none, value: String? = nil, caseSensitive: Bool = false
     ) {
-        self.record = record
-        self.textPart = textPart
         self.parseRules = parseRules
         self.type = type
         self.value = value
@@ -137,8 +110,17 @@ public struct Metric: Hashable, Identifiable, Sendable {
 
     /// Recipe schema generation. Missing / 1 = legacy parseRules only.
     public var schemaVersion: Int = 1
-    /// The original v2 client also used comma-only CSV with physical lines.
+    /// Also applies when a JSON source falls back to CSV on a non-JSON response.
     public var legacyCSV: Bool = false
+
+    public var requiresExtendedParser: Bool {
+        rules?.requiresExtendedParser == true || usesExtendedCSV
+    }
+
+    var usesExtendedCSV: Bool {
+        schemaVersion >= 2 && resultKind == .content && (type == .csv || type == .json) && !legacyCSV
+    }
+
     /// Optional declarative pipeline (schemaVersion ≥ 2).
     public var pipeline: TransformPipeline?
 
@@ -196,7 +178,7 @@ public struct Metric: Hashable, Identifiable, Sendable {
         formatter: MetricValueFormatter? = nil,
         rules: ParseRules? = nil,
         schemaVersion: Int = 1,
-        legacyCSV: Bool = false,
+        legacyCSV: Bool? = nil,
         pipeline: TransformPipeline? = nil,
         created: Date = Date(),
         updated: Date? = nil,
@@ -221,7 +203,8 @@ public struct Metric: Hashable, Identifiable, Sendable {
         self.formatter = formatter
         self.rules = rules
         self.schemaVersion = schemaVersion
-        self.legacyCSV = legacyCSV
+        let supportsCSV = type == .json || (type == .csv && schemaVersion >= 2)
+        self.legacyCSV = supportsCSV && rules?.requiresExtendedParser != true && (legacyCSV ?? (type == .json))
         self.pipeline = pipeline
         self.created = created
         self.updated = updated

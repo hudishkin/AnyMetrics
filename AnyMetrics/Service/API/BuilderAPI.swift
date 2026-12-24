@@ -376,6 +376,8 @@ enum BuilderAPI {
         var metric: GeneratedMetric
         var validation: Validation
         var source: MetricSource
+        /// Empty means a plain CSV was verified. Omitted when its layout is unknown.
+        var requiredCsvFeatures: [String]? = nil
     }
 
     struct MetricSource: Codable, Equatable {
@@ -466,8 +468,6 @@ enum BuilderAPI {
 
         var type: Kind
         var parseRules: String? = nil
-        var record: ParseRules.RecordMatch? = nil
-        var textPart: ParseRules.TextPart? = nil
         var value: String? = nil
         var caseSensitive: Bool
     }
@@ -505,8 +505,6 @@ enum BuilderAPI {
     struct RulesInput: Codable, Equatable {
         var type: Rules.Kind? = nil
         var parseRules: String? = nil
-        var record: ParseRules.RecordMatch? = nil
-        var textPart: ParseRules.TextPart? = nil
         var value: String? = nil
         var caseSensitive: Bool? = nil
     }
@@ -530,6 +528,16 @@ enum BuilderAPI {
         var statusCode: Int?
         var finalUrl: String?
         var validatedAt: Date
+    }
+}
+
+extension BuilderAPI.Rules {
+    init(from decoder: Decoder) throws {
+        let saved = try ParseRules(from: decoder)
+        type = Kind(rawValue: saved.type.rawValue) ?? .none
+        parseRules = saved.parseRules
+        value = saved.value
+        caseSensitive = saved.caseSensitive
     }
 }
 

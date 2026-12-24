@@ -15,7 +15,11 @@ extension RequestFormView {
         var resultKind: MetricResultKind = .content
         var typeMetric: TypeMetric = .json
         var schemaVersion: Int = RuntimeCapabilities.current.schemaVersion
-        var legacyCSV = false
+        // A new request has no observed table layout until the first preview.
+        private var savedLegacyCSV: Bool?
+        var requiresExtendedCSV: Bool?
+        var legacyCSV: Bool { savedLegacyCSV == true }
+        var legacyCSVForSave: Bool? { savedLegacyCSV ?? requiresExtendedCSV.map { !$0 } }
         var httpHeaders: [String: String] = [:]
         var requestBody: String = ""
         var timeout: Double?
@@ -44,7 +48,9 @@ extension RequestFormView {
             resultKind = metric.resultKind
             typeMetric = metric.type
             schemaVersion = metric.schemaVersion
-            legacyCSV = metric.legacyCSV
+            // Advanced rules imply the new parser, but do not prove the response was a table.
+            // If editing removes those rules, use the actual preview to choose the file version.
+            savedLegacyCSV = metric.rules?.requiresExtendedParser == true ? nil : metric.legacyCSV
             httpHeaders = metric.request?.headers ?? [:]
             requestBody = metric.request?.requestBody ?? ""
             timeout = metric.request?.timeout
@@ -52,6 +58,7 @@ extension RequestFormView {
         }
 
         mutating func clearResponse() {
+            requiresExtendedCSV = nil
             response = ""
             responseImageData = nil
             httpStatusOK = nil
@@ -65,10 +72,14 @@ extension RequestFormView {
 
         mutating func apply(_ action: VAction) {
             switch action {
-            case .setRequestUrl(let value): requestUrl = value
+            case .setRequestUrl(let value):
+                if requestUrl != value { savedLegacyCSV = nil }
+                requestUrl = value
             case .setHTTPMethodType(let value): httpMethodType = value
             case .setResultKind(let value): resultKind = value
-            case .setTypeMetric(let value): typeMetric = value
+            case .setTypeMetric(let value):
+                if typeMetric != value { savedLegacyCSV = nil }
+                typeMetric = value
             case .setRequestBody(let value): requestBody = value
             case .setRefreshInterval(let value):
                 refreshInterval = value

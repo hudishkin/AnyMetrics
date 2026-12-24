@@ -105,13 +105,18 @@ extension ImportMetricView {
             }
         }
 
-        /// Supports:
-        /// - new envelope (`version` 0.1 / 0.2 + `payload`)
-        /// - legacy plain `Metric` JSON
+        /// Files with an envelope must pass its version check. Only bare metrics
+        /// may use the legacy decoder.
         private func parseMetric(from data: Data) -> Result<Metric, Error> {
-            if let importData = try? parser.parse(data: data),
-               let metric = importData.payload {
-                return .success(metric)
+            do {
+                if let metric = try parser.parse(data: data).payload {
+                    return .success(metric)
+                }
+            } catch {
+                if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   object["payload"] != nil {
+                    return .failure(error)
+                }
             }
 
             var lastError: Error = MetricItemImportDataError.invalidVersion

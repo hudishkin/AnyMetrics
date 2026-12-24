@@ -3,11 +3,8 @@ import SwiftyJSON
 
 extension JSON: ValueParser {
     public func parseValue(by rules: String, formatter: MetricFormatter? = nil) -> String? {
-        let result = DocumentPath.resolve(rules, in: self)
-        if let formatter = formatter {
-            return formatter.formatValue(result)
-        }
-        return result
+        guard let text = DocumentPath.value(for: rules, in: self) else { return nil }
+        return formatter?.formatValue(text) ?? text
     }
 
     public func rawData() -> String? {

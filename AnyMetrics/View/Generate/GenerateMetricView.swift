@@ -127,7 +127,7 @@ struct GenerateMetricView: View {
                 opacity: isDark ? Constants.glowOpacityDark : Constants.glowOpacity
             )
             .frame(height: Constants.glowHeight)
-            .ignoresSafeArea(edges: .top)
+            .ignoresSafeArea(edges: [.top, .horizontal])
         }
         .background(Color(uiColor: .systemBackground))
         .navigationTitle(AnyMetricsStrings.Generate.title)

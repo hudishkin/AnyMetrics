@@ -9,7 +9,7 @@ final class MetricFormTests: XCTestCase {
 
 
     func testParserRulesSurviveApiStorageAndEditing() throws {
-        let wire = Data(#"{"type":"none","caseSensitive":false,"parseRules":"rows.0.note","record":{"segment":1,"keys":["name"],"equals":"A"},"textPart":"version"}"#.utf8)
+        let wire = Data(#"{"type":"none","caseSensitive":false,"parseRules":"rows.*[name=A].*one.note | version"}"#.utf8)
         let remote = try JSONDecoder().decode(BuilderAPI.Rules.self, from: wire)
         var metric = sample()
         metric.schemaVersion = 2
@@ -28,14 +28,133 @@ final class MetricFormTests: XCTestCase {
         let saved = try XCTUnwrap(Metric(formState: form, requestState: inputState))
         let input = GeneratedMetricAdapter.metricInput(from: saved, includeHeaders: false)
         XCTAssertEqual(input.schemaVersion, 2)
-        XCTAssertEqual(input.rules?.record?.equals, "A")
-        XCTAssertEqual(input.rules?.record, remote.record)
-        XCTAssertEqual(input.rules?.textPart, .version)
-        form.parseRules = "rows.0.other"
-        XCTAssertNil(form.textPart)
-        XCTAssertNil(form.record)
+        let expression = "rows.*[name=A].*one.note | version"
+        XCTAssertEqual(input.rules?.parseRules, expression)
+        XCTAssertEqual(remote.parseRules, expression)
+        XCTAssertEqual(form.parseRules, expression)
+        let outbound = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(input.rules)) as? [String: Any])
+        XCTAssertEqual(Set(outbound.keys), ["parseRules"])
+        XCTAssertEqual(try MetricItemImportData.exportData(for: saved).version, "0.3")
+        form.parseRules = "rows.0.name"
+        XCTAssertFalse(form.rules.requiresExtendedParser)
+        form.evaluate(try MetricResponseDocument(data: data, type: .json, schemaVersion: inputState.schemaVersion))
+        let simple = try XCTUnwrap(Metric(formState: form, requestState: inputState))
+        XCTAssertEqual(try MetricItemImportData.exportData(for: simple).version, "0.2")
         XCTAssertTrue(RuntimeCapabilities.current.csvFeatures?.contains("preamble") == true)
-        XCTAssertTrue(RuntimeCapabilities.current.parserFeatures?.contains("record") == true)
+        XCTAssertEqual(RuntimeCapabilities.current.parserFeatures, ["inlineRules"])
+    }
+
+    func testReleaseComparisonAndInlineRuleSurviveEditingAnotherMetric() throws {
+        let first = UUID()
+        let second = UUID()
+        let raw = #"""
+        ["\#(first.uuidString)",{"id":"\#(first.uuidString)","type":"json","title":"Status","measure":"",
+        "rules":{"type":"equal","parseRules":"rows.0.code","value":"A","caseSensitive":true},"result":"A"},
+        "\#(second.uuidString)",{"id":"\#(second.uuidString)","type":"json","title":"Count","measure":"","schemaVersion":2,
+        "rules":{"parseRules":"rows.*[code=A].*one.v | leadingNumber"},"result":"17"}]
+        """#
+        var library = try XCTUnwrap(Metrics(rawValue: raw))
+        library[second]?.title = "Renamed"
+        let restored = try XCTUnwrap(Metrics(rawValue: library.rawValue))
+        let status = try XCTUnwrap(restored[first])
+        let count = try XCTUnwrap(restored[second])
+        XCTAssertEqual(restored.count, 2)
+        XCTAssertEqual(status.rules, ParseRules(parseRules: "rows.0.code", type: .equal, value: "A", caseSensitive: true))
+        XCTAssertEqual(status.result, "A")
+        XCTAssertEqual(count.title, "Renamed")
+        XCTAssertEqual(count.result, "17")
+        let data = Data(#"{"rows":[{"code":"a","v":"99 kg"},{"code":"A","v":"31 kg"}]}"#.utf8)
+        guard case .status(false) = try MetricResponseParser(metric: status).parse(data),
+              case .value("31") = try MetricResponseParser(metric: count).parse(data)
+        else { return XCTFail("The saved rules no longer select the intended values") }
+    }
+
+    func testSavedInlineRulePreservesValuesAndHistoryWithoutRewritingOnRead() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        let old = #"""
+        ["\#(id.uuidString)",{"id":"\#(id.uuidString)","type":"json","title":"Amount","measure":"kg",
+        "request":{"method":"GET","headers":{},"url":"https://example.test/data"},"schemaVersion":2,
+        "rules":{"parseRules":"rows.*[code=A].*one.v | leadingNumber"},
+        "result":"29","updated":12345}]
+        """#
+        defaults.set(old, forKey: "library")
+        let store = MetricStore(defaults: defaults, key: "library")
+        let metric = try XCTUnwrap(store.metrics[id])
+        XCTAssertEqual(metric.rules?.parseRules, "rows.*[code=A].*one.v | leadingNumber")
+        XCTAssertEqual(metric.result, "29")
+        XCTAssertEqual(defaults.string(forKey: "library"), old)
+        let data = Data(#"{"rows":[{"code":"B","v":"9 kg"},{"code":"A","v":"31 kg"}]}"#.utf8)
+        guard case .value("31") = try MetricResponseParser(metric: metric).parse(data)
+        else { return XCTFail("The old sample index was reused") }
+        store.addMetric(metric: metric, recordHistory: false)
+        let saved = try XCTUnwrap(MetricStore(defaults: defaults, key: "library").metrics[id])
+        XCTAssertFalse(MetricHistoryStore.shouldReset(existing: metric, incoming: saved))
+        XCTAssertEqual(saved.updated, metric.updated)
+        XCTAssertEqual(saved.rules, metric.rules)
+        XCTAssertEqual(saved.result, "29")
+    }
+
+    @MainActor
+    func testOldJSONMetricKeepsCommaFallbackAfterEditAndExchange() async throws {
+        let original = Data(#"{"title":"Table","type":"json","measure":"","schemaVersion":2,"request":{"url":"https://example.test/data.csv","method":"GET","headers":{}},"rules":{"type":"none","parseRules":"rows.0.value","caseSensitive":false}}"#.utf8)
+        let metric = try JSONDecoder().decode(Metric.self, from: original)
+        let request = RequestFormView.Interactor(metric: metric, session: session())
+        XCTAssertTrue(request.initialState.legacyCSV)
+        let preview = ViewState(request)
+        preview.trigger(.makeRequest)
+        try await waitUntil { preview.state.requestStatus == .success }
+        var form = MetricFormView.Interactor(metric: metric, requestInteractor: request).initialState
+        form.title = "Renamed"
+        form.evaluatedAt = preview.state.completedAt
+        form.evaluate(request.document)
+        XCTAssertEqual(form.result, "43")
+        let saved = try XCTUnwrap(Metric(formState: form, requestState: preview.state))
+        let file = try MetricItemImportData.exportData(for: saved)
+        XCTAssertEqual(file.version, "0.2")
+        let imported = try XCTUnwrap(JsonMetricParser().parse(data: JSONEncoder().encode(file)).payload)
+        XCTAssertFalse(MetricHistoryStore.shouldReset(existing: metric, incoming: imported))
+        let data = Data("value,labels;tags;group\n43,X;Y;Z\n34,P;Q;R".utf8)
+        for candidate in [metric, saved, imported, imported.duplicated()] {
+            guard case .value("43") = try MetricResponseParser(metric: candidate).parse(data, url: candidate.request?.url) else {
+                return XCTFail("The original comma-delimited column was lost")
+            }
+        }
+    }
+
+    func testPreviewDeterminesFileVersionForManualAndAutoDetectedTables() throws {
+        for (body, extended) in [
+            ("code,value\na,\"1,2\"\nb,3", false),
+            ("code;value\na;1\nb;3", true),
+            ("code\tvalue\na\t1\nb\t3", true),
+            ("metadata\n\ncode,value\na,1\nb,3", true),
+            ("code,value\n\"a\r\nx\",1\nb,3", true)
+        ] {
+            for type in [TypeMetric.csv, .json] {
+                let data = Data(body.utf8)
+                let url = URL(string: "https://example.test/report.csv")!
+                let document = try MetricResponseDocument(data: data, type: type, url: url)
+                XCTAssertEqual(document.requiresExtendedCSV, extended)
+                var input = RequestFormView.VState()
+                input.apply(.setTypeMetric(type))
+                input.requiresExtendedCSV = document.requiresExtendedCSV
+                let metric = Metric(
+                    id: UUID(), title: "Table", measure: "", type: type,
+                    request: .init(headers: [:], method: "GET", url: url),
+                    rules: .init(parseRules: "rows.1.value"), schemaVersion: 2, legacyCSV: input.legacyCSVForSave
+                )
+                let file = try MetricItemImportData.exportData(for: metric)
+                XCTAssertEqual(file.version, extended ? "0.3" : "0.2")
+                let saved = try XCTUnwrap(JsonMetricParser().parse(data: JSONEncoder().encode(file)).payload)
+                guard case .value("3") = try MetricResponseParser(metric: saved).parse(data, url: url) else {
+                    return XCTFail("Table parser changed during import")
+                }
+                input.apply(.setRequestUrl("https://example.test/other"))
+                XCTAssertNil(input.legacyCSVForSave)
+            }
+        }
     }
 
     func testNewManualTableUsesCurrentSchemaAndOldMetricsKeepTheirs() throws {
@@ -83,8 +202,8 @@ final class MetricFormTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "library"), saved)
         XCTAssertEqual(old.schemaVersion, 1)
         XCTAssertEqual(table.schemaVersion, 2)
-        XCTAssertNil(table.rules?.record)
-        XCTAssertNil(old.rules?.textPart)
+        XCTAssertFalse(table.requiresExtendedParser)
+        XCTAssertFalse(old.requiresExtendedParser)
         store.seedHistoryFromLibrary()
         let request = RequestFormView.Interactor(metric: old)
         var form = MetricFormView.Interactor(metric: old, requestInteractor: request).initialState
@@ -96,7 +215,7 @@ final class MetricFormTests: XCTestCase {
         store.saveRefresh(edited)
         var modern = sample()
         modern.schemaVersion = 2
-        modern.rules = .init(parseRules: "release", textPart: .version)
+        modern.rules = .init(parseRules: "release | version")
         store.addMetric(metric: modern, recordHistory: false)
 
         let reloaded = MetricStore(defaults: defaults, key: "library", history: history).metrics
@@ -111,7 +230,7 @@ final class MetricFormTests: XCTestCase {
         XCTAssertEqual(refreshed.formatter, old.formatter)
         let samples = history.days(for: first).flatMap(\.samples).sorted { $0.at < $1.at }
         XCTAssertEqual(samples.map(\.value), ["17", "19"])
-        XCTAssertEqual(reloaded[modern.id]?.rules?.textPart, .version)
+        XCTAssertEqual(reloaded[modern.id]?.rules?.parseRules, "release | version")
         let csv = try XCTUnwrap(reloaded[second])
         XCTAssertFalse(MetricHistoryStore.shouldReset(existing: table, incoming: csv))
         XCTAssertTrue(csv.legacyCSV)
@@ -494,7 +613,10 @@ private final class FormResponseStub: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
             return
         }
-        let body = ["scalar": "870000", "invalid": "Unavailable", "empty": ""][route] ?? #"{"temp":21}"#
+        let body = [
+            "scalar": "870000", "invalid": "Unavailable", "empty": "",
+            "data.csv": "value,labels;tags;group\n43,X;Y;Z\n34,P;Q;R"
+        ][route] ?? #"{"temp":21}"#
         let response = HTTPURLResponse(url: url, statusCode: route == "down" ? 503 : 200, httpVersion: nil, headerFields: nil)!
         let send = DispatchWorkItem { [weak self] in
             guard let self else { return }

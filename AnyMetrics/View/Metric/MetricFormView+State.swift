@@ -64,16 +64,7 @@ extension MetricFormView {
         var fraction: Int?
         var evaluatedAt: Date?
         var comparisonOperand: String?
-        var record: ParseRules.RecordMatch?
-        var textPart: ParseRules.TextPart?
-        var parseRules: String = "" {
-            didSet {
-                if oldValue != parseRules {
-                    record = nil
-                    textPart = nil
-                }
-            }
-        }
+        var parseRules: String = ""
         var result: String = ""
         var formatType: MetricFormatterType = .none
         var maxLengthValue: Int = DEFAULT_LENGTH_VALUE
@@ -102,7 +93,7 @@ extension MetricFormView {
 
         var rules: ParseRules {
             .init(parseRules: parseRules, type: typeRule, value: parseConfigurationValue,
-                  caseSensitive: caseSensitive, record: record, textPart: textPart)
+                  caseSensitive: caseSensitive)
         }
 
         var titleIsEmpty: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -213,14 +204,13 @@ extension Metric {
         )
         var savedRules = formState.rules
         if requestState.checksStatus || requestState.resultKind == .image {
-            savedRules.record = nil
-            savedRules.textPart = nil
+            if savedRules.requiresExtendedParser { savedRules.parseRules = "" }
         }
         self.init(
             id: formState.id, title: title, measure: formState.measure, type: requestState.typeMetric,
             resultKind: requestState.resultKind, valueKind: formState.valueKind,
             request: request, formatter: formState.formatter, rules: savedRules,
-            schemaVersion: formState.schemaVersion, legacyCSV: requestState.typeMetric == .csv && requestState.legacyCSV,
+            schemaVersion: formState.schemaVersion, legacyCSV: requestState.legacyCSVForSave,
             pipeline: formState.pipeline,
             created: formState.created, author: formState.author,
             description: formState.description, website: formState.website,

@@ -204,7 +204,6 @@ public final class MetricHistoryStore: @unchecked Sendable {
         let left = lhs ?? .default
         let right = rhs ?? .default
         return normalizedText(left.parseRules) == normalizedText(right.parseRules)
-            && left.record == right.record && left.textPart == right.textPart
             && left.type == right.type
             && normalizedText(left.value) == normalizedText(right.value)
             && left.caseSensitive == right.caseSensitive

@@ -230,6 +230,25 @@ final class APIClientTests: XCTestCase {
         }
     }
 
+    func testExportOfGeneratedCSVUsesVerifiedLayoutOnly() async throws {
+        for (features, version) in [([String](), "0.2"), (["tab"], "0.3"), (nil, "0.3")] as [([String]?, String)] {
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: apiJSON(completedJobJSON)) as? [String: Any])
+            var result = try XCTUnwrap(json["result"] as? [String: Any])
+            var generated = try XCTUnwrap(result["metric"] as? [String: Any])
+            generated["type"] = "csv"
+            generated["schemaVersion"] = 2
+            result["metric"] = generated
+            result["requiredCsvFeatures"] = features
+            json["result"] = result
+            transport.responses = [.success((200, try JSONSerialization.data(withJSONObject: json)))]
+            let job = try await client.job(apiJobID)
+            let metric = try XCTUnwrap(GeneratedMetricAdapter.metric(from: job))
+            let saved = try JSONDecoder().decode(Metric.self, from: JSONEncoder().encode(metric))
+            XCTAssertEqual(saved.legacyCSV, metric.legacyCSV)
+            XCTAssertEqual(try MetricItemImportData.exportData(for: saved).version, version)
+        }
+    }
+
     func testCompletedJobDecodesTheMetricAndValidationTime() async throws {
         transport.responses = [.success((200, apiJSON(completedJobJSON)))]
 

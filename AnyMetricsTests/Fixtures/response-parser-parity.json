@@ -20,16 +20,7 @@
   "type": "json",
   "schemaVersion": 2,
   "body": "{\"rows\":[{\"key\":{\"id\":\"b\"},\"n\":\"9 items\"},{\"key\":{\"id\":\"a\"},\"n\":\"12 items\"}]}",
-  "parseRules": "rows.0.n",
-  "record": {
-   "segment": 1,
-   "keys": [
-    "key",
-    "id"
-   ],
-   "equals": "a"
-  },
-  "textPart": "leadingNumber",
+  "parseRules": "rows.*[key.id=a].*one.n | leadingNumber",
   "expected": "V:12"
  },
  {
@@ -37,8 +28,7 @@
   "type": "web",
   "schemaVersion": 2,
   "body": "<table><tr><td>Stable</td><td>Release v3.8.2</td></tr></table>",
-  "parseRules": "table tr:has(td:nth-child(1):contains(Stable)) > td:nth-child(2)",
-  "textPart": "version",
+  "parseRules": "table tr:has(td:nth-child(1):contains(Stable)) > td:nth-child(2) | version",
   "expected": "V:3.8.2"
  },
  {
@@ -1712,5 +1702,212 @@
   "format": "none",
   "length": 1,
   "expected": "V:1️⃣"
+ },
+ {
+  "name": "inline select by key",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"rates\":[{\"currency\":\"USD\",\"rate\":81.2},{\"currency\":\"EUR\",\"rate\":94.5}]}",
+  "parseRules": "rates.*[currency=EUR].*one.rate",
+  "expected": "V:94.5"
+ },
+ {
+  "name": "inline strict nested field and number",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"rows\":[{\"a\":{\"key\":\"A\"},\"v\":\"42 km\"}]}",
+  "parseRules": "rows.*[a.key=A].*one.v | leadingNumber",
+  "expected": "V:42"
+ },
+ {
+  "name": "inline quoted key and literal",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"outer.keys\":[{\"a.b\":{\"s\\\"k\":\"x.y]=z | \\\"team\\\"\"},\"v.z\":\"v2.5.0\"}]}",
+  "parseRules": "\"outer.keys\".*[\"a.b\".\"s\"\"k\"=\"x.y]=z | \"\"team\"\"\"].*one.\"v.z\" | version",
+  "expected": "V:2.5.0"
+ },
+ {
+  "name": "inline literal date",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "[{\"k\":\"@today(UTC)\",\"a\":31}]",
+  "parseRules": "*[k=\"@today(UTC)\"].*one.a",
+  "expected": "V:31"
+ },
+ {
+  "name": "inline number in CSV",
+  "type": "csv",
+  "schemaVersion": 2,
+  "body": "id,amount\nB,16 km\nA,82 km",
+  "parseRules": "rows.*[id=A].*one.amount | leadingNumber",
+  "expected": "V:82"
+ },
+ {
+  "name": "inline CSS selector with pipe",
+  "type": "web",
+  "schemaVersion": 2,
+  "body": "<b data-name=\"x | version\">release v5.2.1</b>",
+  "parseRules": "b[data-name=\"x | version\"] | version",
+  "expected": "V:5.2.1"
+ },
+ {
+  "name": "inline version in a literal key",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"x | version\":\"foo\"}",
+  "parseRules": "\"x | version\"",
+  "expected": "V:foo"
+ },
+ {
+  "name": "inline preserve legacy first",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"rows\":[{\"k\":\"X\",\"v\":9},{\"k\":\"X\",\"v\":11}]}",
+  "parseRules": "rows.*[k=X].*first.v",
+  "expected": "V:9"
+ },
+ {
+  "name": "inline strict filtered path",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"rows\":[{\"type\":\"A\",\"k\":\"X\",\"v\":9},{\"type\":\"B\",\"k\":\"X\",\"v\":11}]}",
+  "parseRules": "rows.*[type=B].*[k=X].*one.v",
+  "expected": "V:11"
+ },
+ {
+  "name": "inline text on html",
+  "type": "web",
+  "schemaVersion": 2,
+  "body": "<div class=\"count\">42 items</div>",
+  "parseRules": ".count | leadingNumber",
+  "expected": "V:42"
+ },
+ {
+  "name": "inline duplicate",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "[{\"key\":\"X\",\"n\":7},{\"key\":\"X\",\"n\":3}]",
+  "parseRules": "*[key=X].*one.n",
+  "expected": "F:"
+ },
+ {
+  "name": "inline missing",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "[{\"key\":\"Z\",\"n\":7}]",
+  "parseRules": "*[key=X].*one.n",
+  "expected": "F:"
+ },
+ {
+  "name": "inline invalid operator",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "[{\"key\":\"Z\",\"n\":7}]",
+  "parseRules": "*[key!=X].*one.n",
+  "expected": "F:"
+ },
+ {
+  "name": "inline ambiguous version",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"x\":\"v1.0.0 or v2.0.0\"}",
+  "parseRules": "x | version",
+  "expected": "F:"
+ },
+ {
+  "name": "inline no filter",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"x\":[1]}",
+  "parseRules": "x.*one",
+  "expected": "F:"
+ },
+ {
+  "name": "inline duplicate operations",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"x\":\"9 users\"}",
+  "parseRules": "x | leadingNumber | version",
+  "expected": "F:"
+ },
+ {
+  "name": "inline invalid date zone",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "[{\"day\":\"2022-01-01\",\"v\":1}]",
+  "parseRules": "*[day=@today(Not/AZone)].*one.v",
+  "expected": "F:"
+ },
+ {
+  "name": "inline wrong text operation",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"x\":\"x\"}",
+  "parseRules": "x | unknown",
+  "expected": "F:"
+ },
+ {
+  "name": "inline exact match status",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"rows\":[{\"k\":\"A\",\"value\":\"50 USD\"}]}",
+  "parseRules": "rows.*[k=A].*one.value | leadingNumber",
+  "ruleType": "equal",
+  "ruleValue": "50",
+  "expected": "S:true"
+ },
+ {
+  "name": "csv filtered count with two conditions",
+  "type": "csv",
+  "schemaVersion": 2,
+  "body": "section,state,item\nNorth,ready,A\nSouth,ready,B\nNorth,paused,C\nNorth,ready,D",
+  "parseRules": "rows.*[section=North].*[state=ready].*count",
+  "expected": "V:2"
+ },
+ {
+  "name": "boolean filter before count",
+  "type": "json",
+  "body": "[{\"visible\":true},{\"visible\":false},{\"visible\":true}]",
+  "parseRules": "*[visible=true].*count",
+  "expected": "V:2"
+ },
+ {
+  "name": "filtered sum on legacy CSV",
+  "type": "csv",
+  "body": "group,value\nA,1.25\nB,9\nA,2.5",
+  "parseRules": "rows.*[group=A].*+.value",
+  "expected": "V:3.75"
+ },
+ {
+  "name": "filtered average on semicolon CSV with quoted key",
+  "type": "csv",
+  "schemaVersion": 2,
+  "body": "area;temp.C\nWest;4\nEast;50\nWest;7",
+  "parseRules": "rows.*[area=West].*avg.\"temp.C\"",
+  "expected": "V:5.5"
+ },
+ {
+  "name": "filtered minimum on nested numbers",
+  "type": "json",
+  "body": "{\"rows\":[{\"day\":1,\"data\":{\"reading\":-10}},{\"day\":2,\"data\":{\"reading\":5}},{\"day\":3,\"data\":{\"reading\":-2}}]}",
+  "parseRules": "rows.*[day>=2].*min.data.reading",
+  "expected": "V:-2"
+ },
+ {
+  "name": "maximum after strict selection and filter",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"groups\":[{\"id\":\"B\",\"rows\":[{\"active\":true,\"v\":20}]},{\"id\":\"A\",\"rows\":[{\"active\":true,\"v\":4},{\"active\":false,\"v\":18},{\"active\":true,\"v\":7}]}]}",
+  "parseRules": "groups.*[id=A].*one.rows.*[active=true].*max.v",
+  "expected": "V:7"
+ },
+ {
+  "name": "duplicate strict selection cannot fall back to a count",
+  "type": "json",
+  "schemaVersion": 2,
+  "body": "{\"groups\":[{\"id\":\"A\",\"items\":[1,2]},{\"id\":\"A\",\"items\":[3]}]}",
+  "parseRules": "groups.*[id=A].*one.items.*count",
+  "expected": "F:"
  }
 ]

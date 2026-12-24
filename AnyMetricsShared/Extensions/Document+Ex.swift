@@ -3,7 +3,13 @@ import SwiftSoup
 
 extension Document: ValueParser {
     public func parseValue(by rules: String, formatter: MetricFormatter? = nil) -> String? {
-        guard let matches = try? select(rules), let element = matches.last() else { return nil }
+        guard let expression = RuleExpression(rules), let text = parseValue(by: expression) else { return nil }
+        return formatter?.formatValue(text) ?? text
+    }
+
+    func parseValue(by expression: RuleExpression) -> String? {
+        guard expression.selection == nil, let rules = expression.path,
+              let matches = try? select(rules), let element = matches.last() else { return nil }
         // :contains is a substring search. Check the actual label and
         // reject ambiguous rows instead of silently picking the last one.
         if rules.contains("tr:has("), rules.contains(":contains("),
@@ -19,11 +25,7 @@ extension Document: ValueParser {
                   let label = try? cells[column - 1].text(trimAndNormaliseWhitespace: true),
                   label.lowercased() == rules[labelRange].lowercased() else { return nil }
         }
-        let stringValue = try? element.text(trimAndNormaliseWhitespace: true)
-        if let formatter = formatter, let value = stringValue {
-            return formatter.formatValue(value)
-        }
-        return stringValue
+        return expression.extract(from: try? element.text(trimAndNormaliseWhitespace: true))
     }
 
     public func rawData() -> String? {
